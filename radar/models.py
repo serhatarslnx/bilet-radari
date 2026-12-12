@@ -7,6 +7,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import date
 
 MODES = ("flight", "train", "any")
+FREQUENCIES = ("daily", "hourly")
 BAGS = ("none", "cabin", "checked", "both")  # both = kabin + 20 kg bagaj
 
 
@@ -62,6 +63,7 @@ class Trip:
     passengers: int
     max_stops: int | None
     target_price: float | None
+    frequency: str = "daily"  # daily: günde bir, hourly: saatte bir
     raw: dict = field(default_factory=dict, repr=False)
 
     @property
@@ -74,7 +76,7 @@ class Trip:
 
     def fingerprint(self) -> str:
         """Tanım değişince geçmiş karşılaştırması sıfırlansın diye özet."""
-        relevant = {k: v for k, v in self.raw.items() if k not in ("name", "active", "target_price", "notes")}
+        relevant = {k: v for k, v in self.raw.items() if k not in ("name", "active", "target_price", "notes", "frequency")}
         return hashlib.sha1(json.dumps(relevant, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:12]
 
 

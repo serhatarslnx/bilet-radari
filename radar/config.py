@@ -6,7 +6,7 @@ import json
 from datetime import date
 from pathlib import Path
 
-from .models import BAGS, MODES, Place, Stop, Trip, TripError
+from .models import BAGS, FREQUENCIES, MODES, Place, Stop, Trip, TripError
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -27,6 +27,7 @@ DEFAULT_SETTINGS: dict = {
     },
     "fx_fallback": {"EUR": 44.0, "USD": 41.0, "HUF": 0.115, "CZK": 1.75, "PLN": 10.3, "CHF": 47.0, "GBP": 52.0},
     "app_url": "",
+    "daily_hour": 6,  # günlük seyahatlerin taranacağı saat (Türkiye saati)
 }
 
 
@@ -109,6 +110,10 @@ def parse_trip(d: dict) -> Trip:
     if bags not in BAGS:
         raise TripError(f"bilinmeyen valiz seçeneği: {bags}")
 
+    frequency = d.get("frequency") or "daily"
+    if frequency not in FREQUENCIES:
+        raise TripError(f"bilinmeyen kontrol sıklığı: {frequency}")
+
     max_stops = d.get("max_stops", 1)
     target = d.get("target_price")
     return Trip(
@@ -128,6 +133,7 @@ def parse_trip(d: dict) -> Trip:
         passengers=max(1, min(int(d.get("passengers", 1)), 9)),
         max_stops=None if max_stops in (None, "", -1) else int(max_stops),
         target_price=float(target) if target not in (None, "") else None,
+        frequency=frequency,
         raw=d,
     )
 

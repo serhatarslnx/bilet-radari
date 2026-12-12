@@ -126,3 +126,44 @@ def test_notify_rules():
     prev2 = {"fingerprint": t2.fingerprint(), "last_price": 6000, "all_time_low": 5000}
     assert decide(t2, {"headline": {"total": 5900}}, prev2, {"currency": "TRY", "notify": {"drop_percent": 5}}) is None
     assert "düştü" in decide(t2, {"headline": {"total": 5600}}, prev2, {"currency": "TRY", "notify": {"drop_percent": 5}})
+
+
+# --- kontrol sıklığı -------------------------------------------------------
+from datetime import datetime, timedelta, timezone  # noqa: E402
+
+from radar.main import is_due  # noqa: E402
+
+TR = timezone(timedelta(hours=3))
+
+
+def test_frequency_parsing():
+    assert trip().frequency == "daily"
+    assert trip(frequency="hourly").frequency == "hourly"
+    with pytest.raises(TripError):
+        trip(frequency="minutely")
+    # sıklık değişince geçmiş sıfırlanmasın
+    assert trip(frequency="hourly").fingerprint() == trip().fingerprint()
+
+
+def test_is_due():
+    t = trip()
+    now = datetime(2027, 1, 10, 9, 17, tzinfo=TR)
+    prev = {"fingerprint": t.fingerprint(), "searched_at": "2027-01-10T06:17:00+03:00"}
+    assert is_due(trip(frequency="hourly"), prev, now, 6)
+    assert not is_due(t, prev, now, 6)                       # bugün zaten tarandı
+    prev_y = dict(prev, searched_at="2027-01-09T06:17:00+03:00")
+    assert not is_due(t, prev_y, datetime(2027, 1, 10, 5, 17, tzinfo=TR), 6)  # saat daha gelmedi
+    assert is_due(t, prev_y, datetime(2027, 1, 10, 6, 17, tzinfo=TR), 6)
+    assert is_due(t, prev_y, datetime(2027, 1, 10, 7, 40, tzinfo=TR), 6)      # gecikmeli çalışma
+    assert is_due(t, None, now, 6)                           # hiç taranmamış
+    assert is_due(t, dict(prev, fingerprint="baska"), now, 6)  # tanım değişmiş
+
+
+def test_drop_measured_from_last_notified():
+    t = trip()
+    rules = {"currency": "TRY", "notify": {"drop_percent": 5, "on_new_low": True}}
+    # 8000'de bildirildi, fiyat 9000'e çıktı, şimdi 8500: son bildirilene göre düşüş yok
+    prev = {"fingerprint": t.fingerprint(), "last_price": 9000, "all_time_low": 8000, "last_notified_price": 8000}
+    assert decide(t, {"headline": {"total": 8500}}, prev, rules) is None
+    # 7500: hem yeni en düşük hem düşüş
+    assert decide(t, {"headline": {"total": 7500}}, prev, rules) is not None

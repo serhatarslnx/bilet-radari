@@ -125,13 +125,15 @@ def decide(trip, result: dict, prev: dict | None, settings: dict) -> str | None:
         return "İlk tarama sonucu hazır." if rules.get("on_first_result", True) else None
     last = prev.get("last_price")
     low = prev.get("all_time_low")
+    # Düşüşü son bildirilen fiyata göre ölç: saatlik taramada fiyat inip çıktıkça aynı düşüş tekrar bildirilmesin
+    ref = prev.get("last_notified_price") or last
     if trip.target_price and price <= trip.target_price and (last is None or last > trip.target_price):
         return f"🎯 Hedef fiyatın ({fmt_money(trip.target_price, cur)}) altına indi!"
     if rules.get("on_new_low", True) and low is not None and price < low:
         return f"📉 Yeni en düşük fiyat (önceki en düşük {fmt_money(low, cur)})."
     pct = float(rules.get("drop_percent", 5) or 0)
-    if last and pct > 0 and price <= last * (1 - pct / 100):
-        return f"📉 Fiyat düştü: {fmt_money(last, cur)} → {fmt_money(price, cur)}."
+    if ref and pct > 0 and price <= ref * (1 - pct / 100):
+        return f"📉 Fiyat düştü: {fmt_money(ref, cur)} → {fmt_money(price, cur)}."
     if rules.get("daily_summary"):
         return "Günlük özet."
     return None

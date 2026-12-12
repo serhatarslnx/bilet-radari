@@ -12,6 +12,7 @@ Belirlediğin tarih aralığında en uygun gidiş ve dönüş günlerini bulan, 
 - **Alternatif şehir:** Bir durağa birden çok şehir ekleyebilirsin (ör. dönüşte İstanbul *ya da* Ankara). Radar en ucuz kombinasyonu seçer.
 - **Valizli fiyat:** Google Flights'ın valiz filtresiyle, havayollarının bildirdiği valiz ücreti fiyata eklenmiş olarak arar.
 - **Bildirim:** İlk sonuç çıkınca, fiyat ayarladığın oranda düşünce, yeni en düşük fiyat görülünce ya da hedef fiyatının altına inince Telegram, e-posta veya ntfy ile haber verir.
+- **Kontrol sıklığı:** Her seyahat için "günde bir" ya da "saatte bir" seçilebilir. Günlük seyahatler her sabah 06:00'dan sonra bir kez, saatlik seyahatler her saat taranır.
 - Kalkış ve dönüş varışı varsayılan olarak **Ankara** gelir.
 
 Gün sayımı: Her durakta varış ve ayrılış günü dahildir. 4 Mart'ta gidip 9 Mart'ta dönmek 6 gün sayılır.
@@ -61,7 +62,7 @@ Deponun **Settings → Secrets and variables → Actions → New repository secr
 
 ### 6. İlk tarama
 
-Uygulamada bir seyahati kaydettiğinde tarama kendiliğinden başlar. Bir seyahatin sayfasındaki **Şimdi tara** düğmesi de taramayı başlatır. Bunlardan bağımsız olarak tarama her sabah 06:23'te çalışır. İlerlemeyi deponun **Actions** sekmesinden izleyebilirsin. Bir tarama, seyahatin büyüklüğüne göre 2–10 dakika sürer.
+Uygulamada bir seyahati kaydettiğinde tarama kendiliğinden başlar. Bir seyahatin sayfasındaki **Şimdi tara** düğmesi de taramayı başlatır. Bunlardan bağımsız olarak iş akışı her saatin 17. dakikasında çalışır: "saatte bir" seçilen seyahatleri her seferinde, diğerlerini günde bir kez (`config/settings.json` içindeki `daily_hour`, varsayılan 06:00) tarar. Sırası gelen seyahat yoksa hiçbir şey yapmadan biter. GitHub zamanlanmış görevleri yoğun saatlerde birkaç dakika geciktirebilir. İlerlemeyi deponun **Actions** sekmesinden izleyebilirsin. Bir tarama, seyahatin büyüklüğüne göre 2–10 dakika sürer.
 
 ## Fiyat kaynakları ve sınırları
 
@@ -74,7 +75,7 @@ Uygulamada bir seyahati kaydettiğinde tarama kendiliğinden başlar. Bir seyaha
 
 Türkiye'den Avrupa'ya doğrudan tren fiyatı otomatik alınamıyor. Bu bacaklarda uçak ya da "ikisi de" seçeneğini kullan.
 
-**Sorgu sayısı:** Her gün ve havalimanı çifti bir sorgudur. Örnekteki Budapeşte seyahati yaklaşık 27 sorgu tutar: 9 gidiş günü, 9 dönüş günü ve İstanbul'un iki havalimanı. Bütün ay seçip birden çok alternatif şehir eklersen sayı hızla büyür. Düzenleme ekranı yaklaşık sorgu sayısını gösterir. Tarama başına sınır 400'dür ve Ayarlar'dan değiştirilebilir. Sınır dolarsa önce asıl istediğin tarihler taranır.
+**Sorgu sayısı:** Her gün ve havalimanı çifti bir sorgudur. Saatlik kontrolde bu sayı günde 24 kez tekrarlanır; Google'ın engelleme ihtimali arttığı için saatlik kontrolü birkaç seyahatle sınırlı tut. Saatlik taramada fiyat inip çıkabildiği için "fiyat düştü" bildirimi, son bildirilen fiyata göre hesaplanır; aynı düşüş tekrar tekrar bildirilmez. Örnekteki Budapeşte seyahati yaklaşık 27 sorgu tutar: 9 gidiş günü, 9 dönüş günü ve İstanbul'un iki havalimanı. Bütün ay seçip birden çok alternatif şehir eklersen sayı hızla büyür. Düzenleme ekranı yaklaşık sorgu sayısını gösterir. Tarama başına sınır 400'dür ve Ayarlar'dan değiştirilebilir. Sınır dolarsa önce asıl istediğin tarihler taranır.
 
 ## Gizli depo kullanmak istersen
 

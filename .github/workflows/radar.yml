@@ -2,7 +2,9 @@ name: Bilet Radarı tarama
 
 on:
   schedule:
-    - cron: "23 3 * * *"   # her gün 06:23 (Türkiye saati); sıklığı buradan değiştirebilirsin
+    # Her saat çalışır: "saatte bir" seçilen seyahatler her seferinde, günlük olanlar
+    # config/settings.json'daki daily_hour saatinden (varsayılan 06:00) sonra günde bir kez taranır.
+    - cron: "17 * * * *"
   workflow_dispatch:
     inputs:
       trip:
@@ -23,7 +25,7 @@ concurrency:
 jobs:
   scan:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
 
@@ -53,7 +55,11 @@ jobs:
           TRIP: ${{ github.event.inputs.trip }}
         run: |
           export APP_URL="${APP_URL:-https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/}"
-          python -m radar --trip "${TRIP:-}"
+          if [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
+            python -m radar --scheduled
+          else
+            python -m radar --trip "${TRIP:-}"
+          fi
 
       - name: Sonuçları kaydet
         if: always()

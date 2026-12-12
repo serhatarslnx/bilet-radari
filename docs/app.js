@@ -35,6 +35,7 @@ function fmtWhen(iso) {
 const norm = (s) => String(s || "").toLocaleLowerCase("tr").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/ı/g, "i");
 const BAGS = { none: "Valizsiz", cabin: "Kabin valizi dahil", checked: "20 kg bagaj dahil", both: "Kabin valizi + 20 kg bagaj dahil" };
 const MODES = { flight: "Uçak", train: "Tren", any: "İkisi de" };
+const FREQ = { daily: "Günde bir", hourly: "Saatte bir" };
 
 function toast(msg, err = false) {
   const t = document.createElement("div");
@@ -200,7 +201,7 @@ function renderList() {
       <h2>${esc(t.name)}</h2>
       <div class="price">${h ? `<b>${fmtMoney(h.total, cur())}</b><small>${fmtRange(h.start, h.end)}, ${h.total_days} gün</small>` : `<small>${t.active === false ? "Duraklatıldı" : r?.message ? "Sonuç yok" : "Tarama bekleniyor"}</small>`}</div>
       <div class="route">${esc(routeText(t))}</div>
-      <div class="when">${esc(windowText(t))}, ${totalDays(t)} gün</div>
+      <div class="when">${esc(windowText(t))}, ${totalDays(t)} gün${t.frequency === "hourly" ? ", saatlik kontrol" : ""}</div>
       ${sparkline(r?.trend)}
     </a></li>`;
   }
@@ -306,7 +307,8 @@ function renderDetail(id) {
   let html = `<section class="detail-head"><h2>${esc(t.name)}</h2>
     <p>${esc(routeText(t))}</p>
     <p>${esc(windowText(t))}${t.flex_days ? `, ±${t.flex_days} gün esneklik` : ""}, ${td} gün${alt}</p>
-    <p>${BAGS[t.bags || "checked"]}, ${t.passengers || 1} yolcu${t.target_price ? `, hedef ${fmtMoney(t.target_price, curr)}` : ""}</p>`;
+    <p>${BAGS[t.bags || "checked"]}, ${t.passengers || 1} yolcu${t.target_price ? `, hedef ${fmtMoney(t.target_price, curr)}` : ""}</p>
+    <p>${t.frequency === "hourly" ? "Saatte bir kontrol ediliyor" : `Günde bir kontrol ediliyor (${String(S.settings.daily_hour ?? 6).padStart(2, "0")}:00 sonrası)`}</p>`;
   if (h) html += `<div class="headline"><b>${fmtMoney(h.total, curr)}</b><span>${fmtRange(h.start, h.end)}, ${fmtDow(h.start)}–${fmtDow(h.end)}, ${h.total_days} gün</span></div>`;
   if (r?.all_time_low && h && r.all_time_low < h.total) html += `<p>Şimdiye kadar görülen en düşük: ${fmtMoney(r.all_time_low, curr)}</p>`;
   html += `<div class="row" style="margin-top:12px">
@@ -385,7 +387,7 @@ function newTrip() {
     window: { mode: "range", start: toISO(s), end: toISO(addDays(s, 8)) },
     flex_days: 2,
     route: { origins: [{ ...ANKARA }], stops: [{ places: [], stay_days: 6 }], destinations: [{ ...ANKARA }], modes: ["flight", "flight"] },
-    stay_variation: 1, bags: "checked", passengers: 1, max_stops: 1, target_price: null,
+    stay_variation: 1, bags: "checked", passengers: 1, max_stops: 1, target_price: null, frequency: "daily",
   };
 }
 
@@ -486,6 +488,8 @@ function renderEdit(id) {
       <div class="field"><label for="stops">Aktarma</label><select id="stops">${[["", "Fark etmez"], ["0", "Yalnızca direkt"], ["1", "En fazla 1"], ["2", "En fazla 2"]].map(([v, l]) => `<option value="${v}" ${String(t.max_stops ?? "") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
     </div>
     <div class="field"><label for="target">Hedef fiyat (isteğe bağlı)</label><input type="number" id="target" min="0" step="100" value="${t.target_price ?? ""}" placeholder="Bu tutarın altına inince haber ver"></div>
+    <div class="field"><label for="freq">Kontrol sıklığı</label><select id="freq">${Object.entries(FREQ).map(([k, v]) => `<option value="${k}" ${(t.frequency || "daily") === k ? "selected" : ""}>${v}</option>`).join("")}</select>
+      <div class="hint">Saatte bir kontrolde bu seyahat her saat yeniden aranır. Google'ın sorguları engelleme ihtimali arttığı için saatlik kontrolü birkaç seyahatle sınırlı tut.</div></div>
 
     <div class="summary" id="sum" aria-live="polite"></div>
     <div class="actions row"><button class="btn accent" type="submit">${existing ? "Kaydet" : "Kaydet ve taramayı başlat"}</button><a class="btn ghost" href="${existing ? `#/trip/${encodeURIComponent(existing.id)}` : "#/"}" id="cancel">Vazgeç</a></div>
@@ -498,7 +502,7 @@ function renderEdit(id) {
     if (e.error) { el.textContent = e.error; return; }
     const emptySlot = [t.route.origins, ...t.route.stops.map((x) => x.places), t.route.destinations].some((l) => !l.length);
     const limit = Number(S.settings.max_requests_per_run || 400);
-    el.innerHTML = `<b>Toplam ${e.span} gün</b> (her durakta varış ve ayrılış günü dahil). ${w.mode === "month" ? windowText(t).replace(" boyunca", "") : `${e.windowDays} günlük aralık`}${t.flex_days ? `, esneklikle ${fmtRange(e.lo, e.hi)}` : ""}.<br>${emptySlot ? "Şehirleri seçince sorgu sayısı hesaplanır." : e.cands ? `${fmtNum(e.cands)} tarih ve şehir kombinasyonu, yaklaşık ${fmtNum(e.requests)} sorgu.` : "Bu ayarlarla uygun gün kalmıyor: süreyi kısalt ya da aralığı genişlet."}${e.requests > limit ? ` <span class="warn">Günlük sorgu sınırını (${limit}) aşıyor; esnekliği azalt ya da Ayarlar'dan sınırı artır.</span>` : ""}`;
+    el.innerHTML = `<b>Toplam ${e.span} gün</b> (her durakta varış ve ayrılış günü dahil). ${w.mode === "month" ? windowText(t).replace(" boyunca", "") : `${e.windowDays} günlük aralık`}${t.flex_days ? `, esneklikle ${fmtRange(e.lo, e.hi)}` : ""}.<br>${emptySlot ? "Şehirleri seçince sorgu sayısı hesaplanır." : e.cands ? `${fmtNum(e.cands)} tarih ve şehir kombinasyonu, yaklaşık ${fmtNum(e.requests)} sorgu.` : "Bu ayarlarla uygun gün kalmıyor: süreyi kısalt ya da aralığı genişlet."}${t.frequency === "hourly" && !emptySlot && e.cands ? ` Saatlik kontrolde günde yaklaşık ${fmtNum(e.requests * 24)} sorgu eder.` : ""}${e.requests > limit ? ` <span class="warn">Tarama başına sorgu sınırını (${limit}) aşıyor; esnekliği azalt ya da Ayarlar'dan sınırı artır.</span>` : ""}`;
   };
   sum();
 
@@ -515,6 +519,7 @@ function renderEdit(id) {
     if (el.id === "pax") t.passengers = Math.max(1, Math.min(9, Number(el.value) || 1));
     if (el.id === "stops") t.max_stops = el.value === "" ? null : Number(el.value);
     if (el.id === "target") t.target_price = el.value === "" ? null : Number(el.value);
+    if (el.id === "freq") t.frequency = el.value;
     if (el.dataset.stay != null) t.route.stops[Number(el.dataset.stay)].stay_days = Math.max(1, Number(el.value) || 1);
     sum();
   });

@@ -36,7 +36,29 @@ def prioritized(trip: Trip, candidates, queries):
     return sorted(queries, key=lambda q: (rank.get(q.key, 9), q.date))
 
 
-def run(root: Path = ROOT, only: str | None = None, mock: bool = False, notify: bool = True) -> dict:
+def is_due(trip: Trip, prev: dict | None, now: datetime, daily_hour: int) -> bool:
+    """Zamanlanmış (saatlik) çalışmada bu seyahatin sırası geldi mi?
+
+    Saatlik seyahatler her çalışmada taranır. Günlük olanlar, belirlenen saatten sonraki ilk
+    çalışmada ve o gün henüz taranmamışlarsa taranır; GitHub'ın zamanlayıcısı gecikse de gün atlanmaz.
+    """
+    if trip.frequency == "hourly":
+        return True
+    if not prev or not prev.get("searched_at") or prev.get("fingerprint") != trip.fingerprint():
+        return True
+    try:
+        last = datetime.fromisoformat(prev["searched_at"]).astimezone(TR_TZ)
+    except ValueError:
+        return True
+    if now - last > timedelta(hours=30):
+        return True
+    return now.hour >= daily_hour and last.date() < now.date()
+
+
+def run(root: Path = ROOT, only: str | None = None, mock: bool = False, notify: bool = True,
+        scheduled: bool = False) -> dict | None:
+    """Taramayı yapar. scheduled=True ise yalnızca sırası gelen seyahatler taranır;
+    hiçbirinin sırası gelmemişse dosyalara dokunmadan None döner."""
     settings = load_settings(root)
     trips, config_errors = load_trips(root)
     now = datetime.now(TR_TZ)
@@ -48,13 +70,19 @@ def run(root: Path = ROOT, only: str | None = None, mock: bool = False, notify: 
     searcher = Searcher(settings, mock=mock)
     out_trips, sent_log = [], []
     app_url = os.environ.get("APP_URL") or settings.get("app_url") or ""
+    daily_hour = int(settings.get("daily_hour", 6))
+    scanned = 0
 
     for trip in trips:
-        if (only and trip.id != only) or not trip.active:
+        skip = (only and trip.id != only) or not trip.active or (
+            scheduled and not only and not is_due(trip, prev_by_id.get(trip.id), now, daily_hour))
+        if skip:
             if trip.id in prev_by_id:
                 kept = dict(prev_by_id[trip.id])
-                kept["stale"] = True
+                kept["stale"] = not trip.active
                 kept["active"] = trip.active
+                kept["name"] = trip.name
+                kept["frequency"] = trip.frequency
                 out_trips.append(kept)
             else:
                 out_trips.append({"id": trip.id, "name": trip.name, "active": trip.active, "groups": [],
@@ -62,11 +90,13 @@ def run(root: Path = ROOT, only: str | None = None, mock: bool = False, notify: 
             continue
 
         log.info("== %s ==", trip.name)
+        scanned += 1
         candidates, queries = plan(trip, today)
         base = {
             "id": trip.id,
             "name": trip.name,
             "active": True,
+            "frequency": trip.frequency,
             "window": describe_window(trip),
             "base_total_days": trip.base_total_days,
             "fingerprint": trip.fingerprint(),
@@ -104,10 +134,16 @@ def run(root: Path = ROOT, only: str | None = None, mock: bool = False, notify: 
         if reason and notify:
             title, body = build_message(trip.name, reason, result, settings["currency"], app_url)
             channels = send_all(title, body, app_url)
+            if trip.id in history:
+                history[trip.id]["last_notified_price"] = result["headline"]["total"]
             sent_log.append({"trip_id": trip.id, "reason": reason, "channels": channels})
             trip_out["last_notification"] = {"at": now.isoformat(timespec="seconds"), "reason": reason,
                                              "channels": channels}
         out_trips.append(trip_out)
+
+    if scheduled and scanned == 0:
+        log.info("Bu saat sırası gelen seyahat yok")
+        return None
 
     results = {
         "generated_at": now.isoformat(timespec="seconds"),
@@ -124,7 +160,8 @@ def run(root: Path = ROOT, only: str | None = None, mock: bool = False, notify: 
         "trips": out_trips,
     }
     (root / "data").mkdir(exist_ok=True)
-    (root / "data" / "results.json").write_text(json.dumps(results, ensure_ascii=False, indent=1), "utf-8")
+    # saatlik taramada her saat commit'lendiği için dosyayı sıkıştırılmış yaz
+    (root / "data" / "results.json").write_text(json.dumps(results, ensure_ascii=False, separators=(",", ":")), "utf-8")
     (root / "data" / "history.json").write_text(json.dumps(history, ensure_ascii=False, indent=1), "utf-8")
     return results
 
@@ -135,11 +172,16 @@ def main(argv=None):
     ap.add_argument("--mock", action="store_true", default=os.environ.get("RADAR_MOCK") == "1",
                     help="ağa çıkmadan demo fiyatlarla çalış")
     ap.add_argument("--no-notify", action="store_true", help="bildirim gönderme")
+    ap.add_argument("--scheduled", action="store_true",
+                    help="zamanlanmış çalışma: yalnızca sırası gelen (saatlik ya da günlük) seyahatleri tara")
     ap.add_argument("--root", default=str(ROOT), help="proje klasörü")
     ap.add_argument("-v", "--verbose", action="store_true")
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.DEBUG if a.verbose else logging.INFO, format="%(levelname)s %(message)s")
-    res = run(Path(a.root), a.trip or None, a.mock, not a.no_notify)
+    res = run(Path(a.root), a.trip or None, a.mock, not a.no_notify, a.scheduled)
+    if res is None:
+        print("Bu saat sırası gelen seyahat yok, tarama yapılmadı.")
+        return 0
     for t in res["trips"]:
         h = t.get("headline")
         price = f"{h['total']:,.0f} {res['currency']}" if h else "-"
