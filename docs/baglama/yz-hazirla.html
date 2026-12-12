@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Bağlama nota hazırlayıcı</title>
-<meta name="claude:search" content="Bağlama için nota hazırlama sayfası. Nota fotoğrafını (JPEG) yüklersin; yapay zekâ porteyi okur, kontrol eder, tempo, parmak ve tezene bilgisini tamamlar ve parçayı Bağlama Çalıştırıcı uygulamasına tek tıkla aktarır. Krem kâğıt zemin üzerinde ceviz tonları ve turuncu vurgular.">
+<meta name="claude:search" content="Bağlama için nota hazırlama sayfası. Nota fotoğrafını (JPEG) yüklersin; yapay zekâ porteyi okur, kontrol eder, tempo ve parmak bilgisini tamamlar; tezeneyi uygulama bağlama tezene kurallarıyla hesaplar ve parçayı Bağlama Çalıştırıcı uygulamasına tek tıkla aktarır. Krem kâğıt zemin üzerinde ceviz tonları ve turuncu vurgular.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
@@ -54,7 +54,7 @@ details summary{cursor:pointer;font-weight:600}
 <body>
 <header><div>
 <h1>Bağlama nota hazırlayıcı</h1>
-<p>Nota fotoğrafını yükle. Yapay zekâ porteyi okur, ikinci kez kontrol eder, tempo, parmak ve tezene bilgisini tamamlar. Sonra parçayı tek tıkla Bağlama Çalıştırıcı'ya aktarırsın; doğru icra ve çalışma orada.</p>
+<p>Nota fotoğrafını yükle. Yapay zekâ porteyi okur, ikinci kez kontrol eder, tempo ve parmak bilgisini tamamlar; tezeneyi uygulama bağlama tezene kurallarıyla hesaplar. Sonra parçayı tek tıkla Bağlama Çalıştırıcı'ya aktarırsın; doğru icra ve çalışma orada.</p>
 </div></header>
 <main>
 <section>
@@ -94,13 +94,13 @@ details summary{cursor:pointer;font-weight:600}
 <script>
 {
 const APP = "https://serhatarslnx.github.io/bilet-radari/baglama/";
-const FORMAT_DOC = "UYGULAMANIN NOTA BİÇİMİ\n- Başlık satırları (her biri ayrı satırda): \"Başlık: ...\", \"Söz-Müzik: ...\" (ya da \"Sanatçı:\"), \"Usul: 4/4\" (ölçü sayısı), \"Tempo: \u003cdörtlük nota için dakikadaki vuruş>\", \"TempoKaynak: \u003ctempo nereden alındı>\", \"Kaynak: \u003ckaynak kişi / derleyen / notaya alan>\".\n- \"## Bölüm adı\" büyük parçayı başlatır (ör. \"## Giriş (saz)\", \"## 1. kıta\", \"## Nakarat\").\n- Bölüm altındaki her nota satırı ayrı çalışılacak küçük bir parçadır: 1 ya da 2 ölçü.\n- Nota: Do Re Mi Fa Sol La Si + işaret + oktav + \":\" + süre. Örnek: La4:1/2  Sib4:1/2  Do#5:1  Re5:2\n  İşaretler: # diyez, b bemol, k koma bemol (bağlamada yarım bemol perdesi, ör. Sik4 = Si koma bemol), + koma diyez (ör. Fa+5).\n  Oktav HER notada yazılır. Sol anahtarlı bağlama notasında ikinci aralıktaki nota La4'tür (alt telin boşu), birinci çizgi Mi4, beşinci çizgi Fa5, üçüncü aralık Do5.\n  Süre dörtlük nota cinsindendir: dörtlük 1, sekizlik 1/2, onaltılık 1/4, noktalı dörtlük 3/2, ikilik 2, noktalı ikilik 3, birlik 4, sekizlik üçleme 1/3.\n- Bağ (aynı notanın uzatılması): ilk notanın sonuna ~ konur: Re5:1~ Re5:1/2\n- Es: -:1 (dörtlük es), -:1/2 (sekizlik es).\n- Ölçü çizgisi: her ölçünün sonuna | konur.\n- Söz: nota satırının hemen altına \">\" ile başlayan satıra, satırdaki her nota için bir hece yazılır (eslere hece verilmez, bağın devamına verilmez). Hecesi olmayan nota için _ yazılır. Ör: \"> Sa na bir _ gün ol sun\"\n- Parmak ve tezene (notada yazılıysa MUTLAKA aktar): sürenin ardından @ + parmak numarası + tezene yönü. d = ↓ (üstten alta), u = ↑ (alttan üste).\n  Parmak: 0 boş tel, 1 işaret, 2 orta, 3 yüzük, 4 serçe, 5 başparmak (üst teldeki nota). Ör: Fa5:1/2@4u  Sib4:1/2@5d  La4:1@0d\n  Yalnız tezene yazılıysa: Re5:1@d ; bağ varsa ~ en sona: Re5:1@2d~\n- Düzen ve akort notada yazılıysa başlık olarak ekle: \"Düzen: Kara\" (kara/bozuk düzen) ya da \"Düzen: Bağlama\"; \"Akort: Do-Fa-Sib\" (alt-orta-üst telin gerçek sesleri; yazı yine alt tel boşu = La4 olacak şekilde).\n- Ritmi notada nasıl yazılmışsa öyle yaz: senkopları (es + vuruş dışı başlayan notalar, vuruşu aşan notalar, bağlar) düzeltme, sadeleştirme. Esleri atlama.\n- Perdeyi portedeki nota başının yerinden oku; nota üstündeki yazılı ad ile çelişirse porteye ve parmak numarasına güven.\n- Kiriş grupları: notada birbirine bağlı (kirişli) sekizlik/onaltılıkları köşeli parantezle yaz: [Fa5:1/2@4u Mi5:1/2@3d Re5:1/2@2u]. Tek başına (bayraklı) notayı paranteze alma.\n- Tekrar işaretleri (|: :|) ve 1./2. dönüşler (volta) açılarak, çalınış sırasıyla yazılır.\n- İcra notu: satırın üstüne \"// ...\" (hangi tel, tezene, süsleme, çarpma).\nÇalgı: uzun sap bağlama (alt tel La, melodi çoğunlukla alt telde).";
+const FORMAT_DOC = "UYGULAMANIN NOTA BİÇİMİ\n- Başlık satırları (her biri ayrı satırda): \"Başlık: ...\", \"Söz-Müzik: ...\" (ya da \"Sanatçı:\"), \"Usul: 4/4\" (ölçü sayısı), \"Tempo: \u003cdörtlük nota için dakikadaki vuruş>\", \"TempoKaynak: \u003ctempo nereden alındı>\", \"Kaynak: \u003ckaynak kişi / derleyen / notaya alan>\".\n- \"## Bölüm adı\" büyük parçayı başlatır (ör. \"## Giriş (saz)\", \"## 1. kıta\", \"## Nakarat\").\n- Bölüm altındaki her nota satırı ayrı çalışılacak küçük bir parçadır: 1 ya da 2 ölçü.\n- Nota: Do Re Mi Fa Sol La Si + işaret + oktav + \":\" + süre. Örnek: La4:1/2  Sib4:1/2  Do#5:1  Re5:2\n  İşaretler: # diyez, b bemol, k koma bemol (bağlamada yarım bemol perdesi, ör. Sik4 = Si koma bemol), + koma diyez (ör. Fa+5).\n  Oktav HER notada yazılır. Sol anahtarlı bağlama notasında ikinci aralıktaki nota La4'tür (alt telin boşu), birinci çizgi Mi4, beşinci çizgi Fa5, üçüncü aralık Do5.\n  Süre dörtlük nota cinsindendir: dörtlük 1, sekizlik 1/2, onaltılık 1/4, noktalı dörtlük 3/2, ikilik 2, noktalı ikilik 3, birlik 4, sekizlik üçleme 1/3.\n- Bağ (aynı notanın uzatılması): ilk notanın sonuna ~ konur: Re5:1~ Re5:1/2\n- Es: -:1 (dörtlük es), -:1/2 (sekizlik es).\n- Ölçü çizgisi: her ölçünün sonuna | konur.\n- Söz: nota satırının hemen altına \">\" ile başlayan satıra, satırdaki her nota için bir hece yazılır (eslere hece verilmez, bağın devamına verilmez). Hecesi olmayan nota için _ yazılır. Ör: \"> Sa na bir _ gün ol sun\"\n- Tezeneyi uygulama kurallara göre kendisi hesaplar (vuruş başı ↓, ara zaman ↑, senkop ↓↑↑, üçlüler ↓↑↑, es sonrası ↓). Tezeneyi yalnız notada basılıysa aktar.\n- Parmak (notada yazılıysa MUTLAKA aktar): sürenin ardından @ + parmak numarası (+ varsa tezene yönü). d = ↓ (üstten alta), u = ↑ (alttan üste).\n  Parmak: 0 boş tel, 1 işaret, 2 orta, 3 yüzük, 4 serçe, 5 başparmak (üst teldeki nota). Ör: Fa5:1/2@4u  Sib4:1/2@5d  La4:1@0d\n  Yalnız tezene yazılıysa: Re5:1@d ; bağ varsa ~ en sona: Re5:1@2d~\n- Düzen ve akort notada yazılıysa başlık olarak ekle: \"Düzen: Kara\" (kara/bozuk düzen) ya da \"Düzen: Bağlama\"; \"Akort: Do-Fa-Sib\" (alt-orta-üst telin gerçek sesleri; yazı yine alt tel boşu = La4 olacak şekilde).\n- Ritmi notada nasıl yazılmışsa öyle yaz: senkopları (es + vuruş dışı başlayan notalar, vuruşu aşan notalar, bağlar) düzeltme, sadeleştirme. Esleri atlama.\n- Perdeyi portedeki nota başının yerinden oku; nota üstündeki yazılı ad ile çelişirse porteye ve parmak numarasına güven.\n- Kiriş grupları: notada birbirine bağlı (kirişli) sekizlik/onaltılıkları köşeli parantezle yaz: [Fa5:1/2@4u Mi5:1/2@3d Re5:1/2@2u]. Tek başına (bayraklı) notayı paranteze alma.\n- Tekrar işaretleri (|: :|) ve 1./2. dönüşler (volta) açılarak, çalınış sırasıyla yazılır.\n- İcra notu: satırın üstüne \"// ...\" (hangi tel, tezene, süsleme, çarpma).\nÇalgı: uzun sap bağlama (alt tel La, melodi çoğunlukla alt telde).";
 const $ = (s) => document.querySelector(s);
 const ls = { get(k, d) { try { const v = localStorage.getItem("hz:" + k); return v == null ? d : JSON.parse(v); } catch { return d; } }, set(k, v) { try { localStorage.setItem("hz:" + k, JSON.stringify(v)); } catch {} } };
 ["duzen", "akort", "karar"].forEach((k) => { const v = ls.get(k); if (v) $("#" + k).value = v; $("#" + k).onchange = () => ls.set(k, $("#" + k).value); });
 
 let sample = null, busy = false;
-const STEPS = ["Nota okunuyor", "Ölçü ölçü kontrol", "Tempo", "Parmak ve tezene", "Son denetim"];
+const STEPS = ["Nota okunuyor", "Ölçü ölçü kontrol", "Tempo", "Parmak numaraları", "Son denetim"];
 function steps(i, err) {
   $("#steps").innerHTML = STEPS.map((s, k) => `<li class="${k < i ? "done" : k === i ? (err ? "err" : "run") : ""}"><i>${k < i ? "✓" : k === i && err ? "!" : k + 1}</i><span>${s}</span></li>`).join("");
 }
@@ -192,12 +192,12 @@ Sadece JSON ver: {"bpm": dörtlük nota için sayı, "usul": "n/d", "guven": "y�
     }
 
     steps(i = 3); c = check(out);
-    if (c.notes && (c.fing < c.notes * 0.8 || c.tez < c.notes * 0.8)) {
-      status("Parmak ve tezene ekleniyor (notada yazılı olanlara dokunulmaz)…");
-      t = await ask(`${SYS}\n\n${settingsText()}\n\nAşağıdaki metinde parmak/tezene işareti (@...) eksik olan notalara uzun sap bağlama için doğru icrayı ekle:
-- Parmak: 0 boş tel, 1 işaret, 2 orta, 3 yüzük, 4 serçe, 5 başparmak (üst teldeki nota). Pozisyona göre parmak seç; aynı pozisyonda kal, gereksiz kaydırma yapma.
-- Tezene: d (↓) vuruş başında ve güçlü zamanlarda, u (↑) ara zamanlarda; sekizliklerde d-u sırası, uzun notalarda d.
-- Zaten @ yazılı notaları DEĞİŞTİRME. Perde, süre, es, [ ] kiriş grupları, söz, başlık ve satırları aynen koru. Senkoplu yerlerde tezeneyi vuruş zamanına göre ver (vuruş başı d, ara zaman u).
+    if (c.notes && c.fing < c.notes * 0.8) {
+      status("Parmak numaraları ekleniyor (tezeneyi uygulama kurallara göre hesaplar)…");
+      t = await ask(`${SYS}\n\n${settingsText()}\n\nAşağıdaki metinde parmak numarası (@...) eksik olan notalara uzun sap bağlama için doğru parmağı ekle:
+- 0 boş tel, 1 işaret, 2 orta, 3 yüzük, 4 serçe, 5 başparmak (üst teldeki nota). Pozisyona göre seç; aynı pozisyonda kal, gereksiz kaydırma yapma.
+- Tezene yönü EKLEME (uygulama hesaplar). Zaten yazılı @ işaretlerini değiştirme.
+- Perde, süre, es, [ ] kiriş grupları, söz, başlık ve satırları aynen koru.
 TAM metni tek bir \`\`\`baglama bloğunda ver.\n\n\`\`\`baglama\n${out}\n\`\`\``);
       const f2 = block(t); if (f2 && Math.abs(check(f2).notes - c.notes) <= Math.max(2, c.notes * 0.02)) out = f2;
     }
