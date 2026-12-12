@@ -236,3 +236,32 @@ nav.tabs a[aria-current=page] { color: var(--magenta); font-weight: 600; }
   .ribbon svg.route path { stroke-dasharray: 1400; stroke-dashoffset: 1400; animation: draw .9s .15s ease-out forwards; }
   @keyframes draw { to { stroke-dashoffset: 0; } }
 }
+
+/* tren bacağında euro karşılığı */
+.legs .lp small { display: block; font: 500 14px/1.2 var(--font-num); color: var(--ink-2); }
+
+/* oteller */
+.hotels { margin-top: 30px; }
+.hotels > h3 { font: 600 20px/1.2 var(--font); margin: 0; }
+.hotels > p { margin: 2px 0 8px; color: var(--ink-2); font-size: 15px; }
+.htabs { margin: 6px 0 2px; max-width: 100%; }
+.htabs button { min-height: 38px; padding: 0 12px; }
+.hotels .hwhen { margin: 10px 0 0; color: var(--ink); font-size: 16px; }
+.hmeta { font-size: 14px; color: var(--ink-2); margin: 2px 0 6px; }
+.hotel-list { list-style: none; padding: 0; margin: 8px 0 0; }
+.hotel { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 12px; padding: 10px 0 10px 12px;
+  border-left: 3px solid var(--grid); margin-bottom: 10px; }
+.hotel.near { border-left-color: var(--magenta); }
+.hotel .hn { font: 600 18px/1.25 var(--font); }
+.hotel .hn a { text-decoration-color: var(--grid); text-underline-offset: 3px; }
+.hotel .hscore { grid-row: 1 / span 2; grid-column: 2; text-align: right; font: 600 24px/1 var(--font-num); }
+.hotel .hscore small { font-size: 14px; color: var(--ink-2); }
+.hotel .hp { display: flex; flex-wrap: wrap; gap: 2px 16px; font-size: 15px; }
+.hotel .hp b { font: 600 20px/1.2 var(--font-num); }
+.hotel .hd, .hotel .hs, .hotel .hq { grid-column: 1 / -1; font-size: 14px; }
+.hotel .hd { color: var(--ink-2); }
+.hotel .hs { margin-top: 2px; }
+.hotel .hq summary { cursor: pointer; font-weight: 600; }
+.hotel .hq p { margin: 6px 0; }
+.tag { display: inline-block; background: var(--magenta-soft); color: var(--magenta); border-radius: 999px; padding: 0 8px;
+  font-size: 13px; font-weight: 600; white-space: nowrap; }

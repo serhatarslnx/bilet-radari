@@ -357,7 +357,8 @@ def review_summary(h: dict) -> str:
 
 
 def best_station(h: dict) -> dict | None:
-    rails = [s for s in h.get("stations") or [] if s.get("rail") and s.get("walk") is not None]
+    """Gösterilecek istasyon: 15 dakika içinde metro/tren varsa en yakını, yoksa en yakın durak."""
+    rails = [s for s in h.get("stations") or [] if s.get("rail") and s.get("walk") is not None and s["walk"] <= 15]
     if rails:
         return min(rails, key=lambda s: s["walk"])
     others = [s for s in h.get("stations") or [] if s.get("walk") is not None]
@@ -563,8 +564,8 @@ def stays_for(trip, option: dict) -> list[dict]:
 def mock_search(city: str, checkin: date, checkout: date, adults: int = 1, count: int = 20) -> dict:
     """Ağa çıkmadan, arayüz ve testler için örnek otel listesi."""
     rnd = random.Random(f"{city}{checkin}{checkout}")
-    stations = [("Hlavní nádraží", "Train"), ("Muzeum", "Subway"), ("Florenc", "Subway"), ("Anděl", "Subway"),
-                ("Náměstí Míru", "Subway"), ("Karlovo náměstí", "Tram")]
+    stations = [("Merkez Garı", "Train"), ("Meydan", "Subway"), ("Opera", "Subway"), ("Eski Şehir", "Subway"),
+                ("Nehir Kıyısı", "Tram"), ("Pazar Yeri", "Bus")]
     topics = ["Breakfast", "Location", "Service", "Room", "Cleanliness", "Sleep"]
     hotels = []
     for i in range(count):
@@ -583,8 +584,8 @@ def mock_search(city: str, checkin: date, checkout: date, adults: int = 1, count
             "score": round(rating * 20), "rating": rating, "reviews": rnd.randint(150, 6000),
             "price": min(p for p in (room, bf) if p), "price_room_only": room, "price_breakfast": bf,
             "list_price": room, "breakfast_note": None, "private_bath": True, "shower": True,
-            "station": {"name": st, "type": kind_, "walk": walk, "car": None, "rail": kind_ != "Tram"},
-            "near_rail": kind_ != "Tram" and walk <= 10,
+            "station": {"name": st, "type": kind_, "walk": walk, "car": None, "rail": kind_ in ("Train", "Subway")},
+            "near_rail": kind_ in ("Train", "Subway") and walk <= 10,
             "airport": {"name": "Havalimanı", "transit": rnd.randint(30, 60), "taxi": rnd.randint(20, 40)},
             "transit_score": round(rnd.uniform(3.5, 5), 1), "airport_score": round(rnd.uniform(3.3, 4.2), 1),
             "summary": review_summary(h), "highlights": [], "deal": None, "lat": 0, "lng": 0,

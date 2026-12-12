@@ -186,6 +186,7 @@ def run(root: Path = ROOT, only: str | None = None, mock: bool = False, notify: 
         "requests": dict(searcher.provider_counts),
         "requests_total": searcher.budget.used,
         "fx_source": searcher.fx.source,
+        "eur_rate": eur_rate(searcher),
         "notification_channels": configured_channels(),
         "notifications": sent_log,
         "notes": sorted(searcher.notes),
@@ -205,6 +206,14 @@ def run(root: Path = ROOT, only: str | None = None, mock: bool = False, notify: 
     return results
 
 
+def eur_rate(searcher: Searcher) -> float | None:
+    """1 avronun ayarlardaki para birimindeki karşılığı (otel fiyatlarının yanında gösterilir)."""
+    try:
+        return round(searcher.fx.convert(1, "EUR"), 4)
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def hotel_stage(trips: list[Trip], out_trips: list[dict], cache: dict, settings: dict, now: datetime,
                 mock: bool, notes: set, allow_refresh: bool = True) -> int:
     """Her seyahatin en iyi seçeneğindeki duraklar için otel önerilerini günceller.
@@ -213,6 +222,7 @@ def hotel_stage(trips: list[Trip], out_trips: list[dict], cache: dict, settings:
     taramada aranır. Bir çalışmada en fazla birkaç şehir/tarih aranır ki tarama uzamasın.
     Dönen değer: aranan şehir/tarih sayısı."""
     cfg = {**hotel_mod.DEFAULTS, **(settings.get("hotels") or {})}
+    cfg_fp = "|".join(str(cfg[k]) for k in ("count", "min_score", "max_eur", "max_eur_ext"))
     stays = cache.setdefault("stays", {})
     by_id = {t.id: t for t in trips}
     needed: dict[str, dict] = {}
@@ -236,7 +246,8 @@ def hotel_stage(trips: list[Trip], out_trips: list[dict], cache: dict, settings:
             except ValueError:
                 age_h = None
         fresh = age_h is not None and age_h < float(cfg["refresh_hours"]) and entry.get("status") != "error"
-        if entry and (fresh or not allow_refresh):
+        same_cfg = bool(entry) and entry.get("cfg") == cfg_fp
+        if entry and same_cfg and (fresh or not allow_refresh):
             continue
         if done >= int(cfg["max_searches_per_run"]):
             notes.add("Bazı duraklar için otel araması bir sonraki çalışmaya kaldı")
@@ -259,7 +270,7 @@ def hotel_stage(trips: list[Trip], out_trips: list[dict], cache: dict, settings:
                 entry["refresh_error"] = res.get("message")
                 continue
         stays[key] = {**res, **{k: s[k] for k in ("label", "city", "checkin", "checkout", "nights", "adults")},
-                      "searched_at": now.isoformat(timespec="seconds")}
+                      "searched_at": now.isoformat(timespec="seconds"), "cfg": cfg_fp}
 
     # artık hiçbir seyahatin kullanmadığı eski kayıtları temizle
     for key in list(stays):

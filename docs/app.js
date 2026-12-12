@@ -97,20 +97,22 @@ const gh = {
 };
 
 /* ---------- uygulama durumu ---------- */
-const S = { trips: [], tripsSha: null, results: null, settings: {}, settingsSha: null, places: null, run: null, loaded: false, error: null };
+const S = { trips: [], tripsSha: null, results: null, hotels: null, hotelTab: {}, settings: {}, settingsSha: null, places: null, run: null, loaded: false, error: null };
 
 async function loadAll() {
   S.error = null;
   try {
     if (isDemo()) {
-      const [t, r] = await Promise.all([fetch("demo/trips.json").then((x) => x.json()), fetch("demo/results.json").then((x) => x.json())]);
+      const [t, r, h] = await Promise.all([fetch("demo/trips.json").then((x) => x.json()), fetch("demo/results.json").then((x) => x.json()),
+        fetch("demo/hotels.json").then((x) => x.json()).catch(() => null)]);
       S.trips = store.get("radar.demoTrips", null) || t.trips;
       S.results = r;
+      S.hotels = h;
       S.settings = store.get("radar.demoSettings", {});
     } else {
       const t = await gh.getJson("config/trips.json").catch((e) => { if (e.status === 404) return { data: { trips: [] }, sha: null }; throw e; });
       S.trips = t.data.trips || []; S.tripsSha = t.sha;
-      S.results = await gh.getRaw("data/results.json").catch(() => null);
+      [S.results, S.hotels] = await Promise.all([gh.getRaw("data/results.json").catch(() => null), gh.getRaw("data/hotels.json").catch(() => null)]);
       const s = await gh.getJson("config/settings.json").catch(() => ({ data: {}, sha: null }));
       S.settings = s.data; S.settingsSha = s.sha;
       pollRun();
@@ -310,8 +312,9 @@ function legHtml(l, curr) {
   const note = l.note ? `<div class="ld">${esc(l.note)}</div>` : "";
   const unpriced = l.provider === "none";
   const link = l.link ? `<a href="${esc(l.link)}" target="_blank" rel="noopener">${unpriced ? "Tren seferlerine bak" : l.mode === "train" ? "Bilet sitesinde aç" : "Google Flights'ta aç"}</a>` : "";
+  const eur = l.mode === "train" && l.price_eur != null && curr !== "EUR" ? `<small>≈ ${fmtMoney(l.price_eur, "EUR")}</small>` : "";
   return `<li class="${l.mode}"><div class="lt">${fmtDate(l.date)} ${fmtDow(l.date)}${esc(times)}</div>
-    <div class="lp">${unpriced ? "Fiyat yok" : fmtMoney(l.price, curr)}</div>
+    <div class="lp">${unpriced ? "Fiyat yok" : fmtMoney(l.price, curr)}${eur}</div>
     <div class="ld">${esc(bits.join(", "))}</div>${note}${warn}${link}</li>`;
 }
 
@@ -362,6 +365,8 @@ function renderDetail(id) {
     html += `</section>`;
   });
 
+  html += `<div id="hotels">${hotelsHtml(t, r)}</div>`;
+
   if (S.results) {
     const res = S.results;
     const errs = (res.errors || []).filter((e) => e.trip_id === id);
@@ -374,6 +379,7 @@ function renderDetail(id) {
   }
   view.innerHTML = html;
   requestAnimationFrame(drawRoute);
+  bindHotelTabs(t, r);
 
   $("#scan").onclick = async (ev) => {
     if (isDemo()) { toast("Demo modunda tarama yapılamaz. Önce Ayarlar'dan depoyu bağla.", true); return; }
@@ -395,6 +401,76 @@ function renderDetail(id) {
     try { await saveTrips(`${t.name} silindi`); toast("Seyahat silindi."); location.hash = "#/"; }
     catch (e) { S.trips = before; toast(e.message, true); }
   };
+}
+
+/* ---------- oteller ---------- */
+const STATION_TYPE = { Subway: "metro", Train: "tren", "Light rail": "hafif raylı", Tram: "tramvay", Bus: "otobüs" };
+const HL_START = [[/^Guests liked the /i, "Misafirler beğenmiş: "], [/^Guests praised the /i, "Övülen: "],
+  [/^One of the few hotels in the area with /i, "Bölgede az otelde olan: "], [/^Walking distance to /i, "Yürüme mesafesinde: "]];
+const HL_WORDS = { service: "hizmet", breakfast: "kahvaltı", "breakfast buffet": "açık büfe kahvaltı", location: "konum", staff: "personel",
+  room: "oda", rooms: "odalar", cleanliness: "temizlik", "room service": "oda servisi", restaurant: "restoran", view: "manzara",
+  "fitness center": "spor salonu", pool: "havuz", value: "fiyat/performans", bathroom: "banyo", comfort: "konfor" };
+function hlTitle(s) {
+  for (const [re, tr] of HL_START) if (re.test(s)) { const rest = s.replace(re, ""); return tr + (HL_WORDS[rest.toLowerCase()] || rest); }
+  return s;
+}
+
+function hotelHtml(h, nights, rate) {
+  const eur = (v) => fmtMoney(v, "EUR");
+  const prices = [];
+  if (h.price_room_only) prices.push(`<span><b>${eur(h.price_room_only)}</b> kahvaltısız</span>`);
+  if (h.price_breakfast) prices.push(`<span><b>${eur(h.price_breakfast)}</b> kahvaltı dahil</span>`);
+  if (!prices.length) prices.push(`<span><b>${eur(h.price)}</b> en düşük${h.breakfast_note ? `, ${esc(h.breakfast_note === "Free breakfast" ? "ücretsiz kahvaltı" : h.breakfast_note === "Breakfast ($)" ? "kahvaltı ücretli" : "kahvaltı var")}` : ""}</span>`);
+  const total = `${nights} gece ${eur(h.price * nights)}${rate ? `, ≈ ${fmtMoney(h.price * nights * rate, cur())}` : ""}`;
+  const st = h.station;
+  const station = st ? `${esc(st.name)} (${esc(STATION_TYPE[st.type] || String(st.type || "durak").toLocaleLowerCase("tr"))}), ${st.walk} dk yürüme` : "Yakın durak bilgisi yok";
+  const ap = h.airport;
+  const air = ap && (ap.transit || ap.taxi) ? `Havalimanından ${[ap.transit && `toplu taşımayla ${ap.transit} dk`, ap.taxi && `taksiyle ${ap.taxi} dk`].filter(Boolean).join(", ")}` : "";
+  const bath = h.private_bath ? "Özel banyolu oda" : "Otel odası, Google'da banyo bilgisi yok";
+  const quotes = (h.highlights || []).filter((x) => x.quote);
+  return `<li class="hotel${h.near_rail ? " near" : ""}">
+    <div class="hn"><a href="${esc(h.link)}" target="_blank" rel="noopener">${esc(h.name)}</a></div>
+    <div class="hscore"><b>${h.score ?? "–"}</b><small>/100</small></div>
+    <div class="hp">${prices.join("")}</div>
+    <div class="hd">${total}. ${h.reviews ? `${fmtNum(h.reviews)} yorum. ` : ""}${bath}.</div>
+    <div class="hd st">${station}${h.near_rail ? ` <span class="tag">istasyona yakın</span>` : ""}</div>
+    ${air ? `<div class="hd">${air}</div>` : ""}
+    ${h.summary ? `<div class="hs">${esc(h.summary)}</div>` : ""}
+    ${quotes.length ? `<details class="hq"><summary>Öne çıkan yorumlar</summary>${quotes.map((q) => `<p><b>${esc(hlTitle(q.title))}</b><br>“${esc(q.quote)}”</p>`).join("")}</details>` : ""}
+  </li>`;
+}
+
+function hotelsHtml(t, r) {
+  if (t.hotels === false || S.settings?.hotels?.enabled === false) return "";
+  const stays = r?.hotel_stays || [];
+  if (!stays.length) return r?.headline ? `<section class="hotels"><h3>Oteller</h3><p>Otel önerileri bir sonraki taramada eklenecek.</p></section>` : "";
+  const sel = Math.min(S.hotelTab[t.id] || 0, stays.length - 1);
+  const s = stays[sel];
+  const e = S.hotels?.stays?.[s.key];
+  const rate = S.results?.eur_rate;
+  const hc = { min_score: 80, max_eur: 150, max_eur_ext: 200, count: 20, ...(S.settings.hotels || {}) };
+  let html = `<section class="hotels"><h3>Oteller</h3>
+    <p>En uygun seçeneğin tarihleriyle. Fiyatlar gecelik, vergiler dahil, ${s.adults || 1} kişilik oda. Puanı ${hc.min_score}/100 ve üzeri, özel banyolu oteller; metro ya da tren istasyonuna yakın olanlar öncelikli, ucuzdan pahalıya.</p>`;
+  if (stays.length > 1) html += `<div class="seg htabs" role="group" aria-label="Durak">${stays.map((x, i) => `<button type="button" data-htab="${i}" aria-pressed="${i === sel}">${esc(x.label)}</button>`).join("")}</div>`;
+  html += `<p class="hwhen"><b>${esc(s.label)}</b>, ${fmtRange(s.checkin, s.checkout)}, ${s.nights} gece</p>`;
+  if (!e) html += `<p class="banner">Bu durak için otel araması sırada, bir sonraki taramada gelir.</p>`;
+  else if (e.status === "error") html += `<p class="banner">${esc(e.message || "Otel listesi alınamadı.")} Bir sonraki taramada yeniden denenecek.</p>`;
+  else if (!e.hotels?.length) html += `<p class="banner">Kriterlere uyan otel bulunamadı (${fmtMoney(e.limit_eur, "EUR")} sınırına kadar arandı).</p>`;
+  else {
+    const lim = e.extended ? `${fmtMoney(hc.max_eur, "EUR")} sınırında yeterli otel çıkmadığı için ${fmtMoney(e.limit_eur, "EUR")}'ya kadar genişletildi` : `${fmtMoney(e.limit_eur, "EUR")} sınırı içinde`;
+    html += `<p class="hmeta">${e.hotels.length} otel, ${lim}. ${e.pool ? `${e.pool} otel tarandı. ` : ""}${e.mock ? "Demo verisi. " : ""}Güncelleme: ${fmtWhen(e.searched_at)}.</p>
+      <ol class="hotel-list">${e.hotels.map((h) => hotelHtml(h, s.nights, rate)).join("")}</ol>
+      <p class="hmeta">Otel adına dokununca Google Otel sayfası bu tarihlerle açılır; oradan rezervasyon sitelerini karşılaştırabilirsin.</p>`;
+  }
+  return html + `</section>`;
+}
+
+function bindHotelTabs(t, r) {
+  $$("[data-htab]").forEach((b) => (b.onclick = () => {
+    S.hotelTab[t.id] = Number(b.dataset.htab);
+    $("#hotels").innerHTML = hotelsHtml(t, r);
+    bindHotelTabs(t, r);
+  }));
 }
 
 /* ---------- düzenleyici ---------- */
@@ -508,6 +584,7 @@ function renderEdit(id) {
       <div class="field"><label for="stops">Aktarma</label><select id="stops">${[["", "Fark etmez"], ["0", "Yalnızca direkt"], ["1", "En fazla 1"], ["2", "En fazla 2"]].map(([v, l]) => `<option value="${v}" ${String(t.max_stops ?? "") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
     </div>
     <div class="field"><label for="target">Hedef fiyat (isteğe bağlı)</label><input type="number" id="target" min="0" step="100" value="${t.target_price ?? ""}" placeholder="Bu tutarın altına inince haber ver"></div>
+    <label class="check"><input type="checkbox" id="hotels-on" ${t.hotels === false ? "" : "checked"}><span>Duraklar için otel öner</span></label>
     <div class="field"><label for="freq">Kontrol sıklığı</label><select id="freq">${Object.entries(FREQ).map(([k, v]) => `<option value="${k}" ${(t.frequency || "daily") === k ? "selected" : ""}>${v}</option>`).join("")}</select>
       <div class="hint">Saatte bir kontrolde bu seyahat her saat yeniden aranır. Google'ın sorguları engelleme ihtimali arttığı için saatlik kontrolü birkaç seyahatle sınırlı tut.</div></div>
 
@@ -540,6 +617,7 @@ function renderEdit(id) {
     if (el.id === "stops") t.max_stops = el.value === "" ? null : Number(el.value);
     if (el.id === "target") t.target_price = el.value === "" ? null : Number(el.value);
     if (el.id === "freq") t.frequency = el.value;
+    if (el.id === "hotels-on") t.hotels = el.checked;
     if (el.dataset.stay != null) t.route.stops[Number(el.dataset.stay)].stay_days = Math.max(1, Number(el.value) || 1);
     sum();
   });
@@ -648,6 +726,7 @@ function renderSettings() {
   const s = { currency: "TRY", flight_provider: "google", max_requests_per_run: 400, train_providers: ["regiojet", "db", "tcdd"], ...S.settings };
   const n = { on_first_result: true, drop_percent: 5, on_new_low: true, daily_summary: false, ...(S.settings.notify || {}) };
   const channels = S.results?.notification_channels || [];
+  const h = { enabled: true, max_eur: 150, max_eur_ext: 200, min_score: 80, count: 20, ...(S.settings.hotels || {}) };
   view.innerHTML = `<form class="form" id="cf">
     <h2 style="font:600 22px/1.2 var(--font);margin:18px 0 0">GitHub bağlantısı</h2>
     <p class="hint">Seyahatler ve sonuçlar senin GitHub deponda durur. Anahtar yalnızca bu cihazda saklanır.</p>
@@ -669,6 +748,18 @@ function renderSettings() {
       <label class="check"><input type="checkbox" id="tp-rj" ${s.train_providers.includes("regiojet") ? "checked" : ""}><span>Orta Avrupa: RegioJet (Çekya, Slovakya, Macaristan, Avusturya ve çevresi)</span></label>
       <label class="check"><input type="checkbox" id="tp-db" ${s.train_providers.includes("db") ? "checked" : ""}><span>Avrupa: Deutsche Bahn (GitHub sunucularını engelliyor; ev sunucusunda çalışır)</span></label>
       <label class="check"><input type="checkbox" id="tp-tcdd" ${s.train_providers.includes("tcdd") ? "checked" : ""}><span>Türkiye: TCDD (deneysel, TCDD_TOKEN gerekir)</span></label></div>
+
+    <h2 style="font:600 22px/1.2 var(--font);margin:34px 0 0">Oteller</h2>
+    <p class="hint">Her seyahatin en uygun seçeneğindeki duraklar için Google Otel'den öneri toplanır, günde bir yenilenir. Sınırdaki otel sayısı yetmezse genişletme tutarına kadar aranır. Puan 100 üzerindendir; sayı her durak içindir.</p>
+    <label class="check"><input type="checkbox" id="h-on" ${h.enabled !== false ? "checked" : ""}><span>Otel önerilerini ara</span></label>
+    <div class="two">
+      <div class="field"><label for="h-max">Gecelik sınır (€)</label><input type="number" id="h-max" min="20" max="2000" value="${h.max_eur}"></div>
+      <div class="field"><label for="h-ext">Genişletme (€)</label><input type="number" id="h-ext" min="20" max="3000" value="${h.max_eur_ext}"></div>
+    </div>
+    <div class="two">
+      <div class="field"><label for="h-score">En düşük puan</label><input type="number" id="h-score" min="50" max="100" value="${h.min_score}"></div>
+      <div class="field"><label for="h-count">Öneri sayısı</label><input type="number" id="h-count" min="5" max="40" value="${h.count}"></div>
+    </div>
 
     <h2 style="font:600 22px/1.2 var(--font);margin:34px 0 0">Bildirimler</h2>
     <p class="hint">${channels.length ? `Etkin kanallar: ${channels.join(", ")}.` : "Henüz bildirim kanalı tanımlı değil. Telegram, e-posta ya da ntfy için kurulum rehberindeki gizli değişkenleri ekle."}</p>
@@ -701,7 +792,10 @@ function renderSettings() {
   $("#savesettings").onclick = async () => {
     const next = { ...S.settings, currency: $("#currency").value, max_requests_per_run: Number($("#limit").value) || 400, flight_provider: $("#provider").value,
       train_providers: [$("#tp-rj").checked && "regiojet", $("#tp-db").checked && "db", $("#tp-tcdd").checked && "tcdd"].filter(Boolean),
-      notify: { ...(S.settings.notify || {}), on_first_result: $("#n-first").checked, on_new_low: $("#n-low").checked, drop_percent: Number($("#n-drop").value) || 0, daily_summary: $("#n-daily").checked } };
+      notify: { ...(S.settings.notify || {}), on_first_result: $("#n-first").checked, on_new_low: $("#n-low").checked, drop_percent: Number($("#n-drop").value) || 0, daily_summary: $("#n-daily").checked },
+      hotels: { ...(S.settings.hotels || {}), enabled: $("#h-on").checked, max_eur: Number($("#h-max").value) || 150,
+        max_eur_ext: Math.max(Number($("#h-ext").value) || 200, Number($("#h-max").value) || 150),
+        min_score: Number($("#h-score").value) || 80, count: Number($("#h-count").value) || 20 } };
     try {
       if (isDemo()) store.set("radar.demoSettings", next);
       else await queued(() => putWithRetry("config/settings.json", next, "settingsSha", "Tarama ayarları güncellendi"));

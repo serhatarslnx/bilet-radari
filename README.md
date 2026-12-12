@@ -76,9 +76,25 @@ Uygulamada bir seyahati kaydettiğinde tarama kendiliğinden başlar. Bir seyaha
 
 Türkiye'den Avrupa'ya doğrudan tren fiyatı otomatik alınamıyor. Bu bacaklarda uçak ya da "ikisi de" seçeneğini kullan.
 
+Tren fiyatlarının yanında euro karşılığı da gösterilir (RegioJet ve DB için satıcının euro fiyatı, diğerleri için günün kuru).
+
 Bir tren bacağının fiyatı hiçbir kaynaktan alınamazsa seyahat yine hesaplanır; o bacak "Fiyat yok" olarak gösterilir ve toplama eklenmez. Avrupa genelini kapsayan Trainline, Omio, ÖBB ve Deutsche Bahn gibi kaynaklar GitHub'ın veri merkezi IP'lerini engelliyor (Aralık 2026'da denendi).
 
 **Sorgu sayısı:** Her gün ve havalimanı çifti bir sorgudur. Saatlik kontrolde bu sayı günde 24 kez tekrarlanır; Google'ın engelleme ihtimali arttığı için saatlik kontrolü birkaç seyahatle sınırlı tut. Saatlik taramada fiyat inip çıkabildiği için "fiyat düştü" bildirimi, son bildirilen fiyata göre hesaplanır; aynı düşüş tekrar tekrar bildirilmez. Örnekteki Budapeşte seyahati yaklaşık 27 sorgu tutar: 9 gidiş günü, 9 dönüş günü ve İstanbul'un iki havalimanı. Bütün ay seçip birden çok alternatif şehir eklersen sayı hızla büyür. Düzenleme ekranı yaklaşık sorgu sayısını gösterir. Tarama başına sınır 400'dür ve Ayarlar'dan değiştirilebilir. Sınır dolarsa önce asıl istediğin tarihler taranır.
+
+## Otel önerileri
+
+Her seyahatin en uygun seçeneğindeki duraklar için, o seçeneğin varış ve ayrılış tarihleriyle Google Otel'de arama yapılır. Anahtar gerekmez.
+
+- Her durak için 20 otel, ucuzdan pahalıya. Fiyatlar gecelik, vergiler dahil, seyahatteki yolcu sayısına göre.
+- Misafir puanı 100 üzerinden 80 ve üzeri (Google'da 5 üzerinden 4,0).
+- Yalnızca oteller: hostel, kiralık daire ve yatakhane odaları elenir. Otel sayfasında ortak banyo yazıyorsa elenir; özel banyo yazıyorsa belirtilir.
+- Kahvaltı dahil ve kahvaltısız en ucuz oda fiyatları ayrı ayrı gösterilir.
+- Önce gecelik 150 € sınırıyla aranır; 20 otel çıkmazsa sınır 200 €'ya genişletilir.
+- Metro ya da tren istasyonuna 10 dakika yürüme mesafesindeki oteller öncelikli seçilir ve "istasyona yakın" diye işaretlenir. Havalimanından toplu taşıma ve taksi süreleri de yazılır.
+- Yorum özeti, Google'ın yorum konusu istatistiklerinden (kahvaltı, konum, temizlik, uyku…) çıkarılır; öne çıkan birkaç misafir yorumu da eklenir.
+
+Oteller günde bir yenilenir ve `data/hotels.json` dosyasında durur. En iyi seçeneğin tarihleri değişirse yeni tarihler için arama bir sonraki çalışmada yapılır. Bir şehir için arama 1–2 dakika sürer; bir çalışmada en fazla 6 şehir/tarih aranır. Sınırlar Ayarlar sayfasından değiştirilebilir, seyahat düzenleyicisinden de seyahat başına kapatılabilir. Bu da resmi olmayan bir yöntemdir; Google sayfa yapısını değiştirirse otel listesi gelmez ama uçuş ve tren taraması etkilenmez.
 
 ## Gizli depo kullanmak istersen
 
