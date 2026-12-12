@@ -145,3 +145,16 @@ def test_session_fetch_follows_sgsync(monkeypatch):
     html = f.fetch_html(q)
     assert "ds:1" in html
     assert fake.calls[1][0] == "https://www.google.com/travel/flights?tfs=ABC&curr=TRY"
+
+
+def test_google_not_found_retried_once(monkeypatch):
+    calls = {"n": 0}
+
+    def nf(q, **k):
+        calls["n"] += 1
+        raise fast_flights.FlightsNotFound("no flights found; received error")
+    monkeypatch.setattr(fast_flights, "get_flights", nf)
+    monkeypatch.setattr(gf.time, "sleep", lambda s: None)
+    p = gf.GoogleFlightsProvider(SETTINGS, Budget(10, (0, 0)), fx())
+    assert p.search(SearchRequest("ESB", "BUD", "2027-03-04", 1, "checked", 1, "TRY")) == []
+    assert calls["n"] == 2 and p.consecutive_failures == 0

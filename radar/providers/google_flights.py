@@ -103,6 +103,13 @@ class GoogleFlightsProvider(Provider):
                 result = get_flights(q, integration=self.fetcher)
                 break
             except FlightsNotFound:
+                # Google bu yanıtı "hata durumu" ile döndürüyor; yoğun güzergahlarda bile ara sıra
+                # oluyor ve kısa bir beklemeden sonra genelde sonuç geliyor.
+                if attempt == 1:
+                    log.info("google %s→%s %s: sonuç gelmedi, tekrar deneniyor",
+                             req.origin_code, req.destination_code, req.date)
+                    time.sleep(random.uniform(6, 12))
+                    continue
                 self.consecutive_failures = 0
                 return []
             except Exception as e:  # noqa: BLE001 - kütüphane sayfa değişince çeşitli hatalar atabilir
