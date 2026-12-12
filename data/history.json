@@ -24,16 +24,16 @@
   "last_notified_price": 10786.0
  },
  "prag-budapeste-bratislava-pmxc": {
-  "fingerprint": "19058dfb803f",
+  "fingerprint": "ec8c85c2cdba",
   "points": [
    {
     "t": "2026-12-12",
-    "p": 17010.34
+    "p": 22240.34
    }
   ],
-  "all_time_low": 16351.0,
-  "last_price": 17010.34,
-  "last_notified_price": 16351.0
+  "all_time_low": 22240.34,
+  "last_price": 22240.34,
+  "last_notified_price": 22240.34
  },
  "prag-bratislava-budapeste-24gi": {
   "fingerprint": "471341c135d6",
