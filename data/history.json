@@ -28,11 +28,11 @@
   "points": [
    {
     "t": "2026-12-12",
-    "p": 16351.0
+    "p": 17010.34
    }
   ],
   "all_time_low": 16351.0,
-  "last_price": 16351.0,
+  "last_price": 17010.34,
   "last_notified_price": 16351.0
  },
  "prag-bratislava-budapeste-24gi": {
@@ -40,11 +40,11 @@
   "points": [
    {
     "t": "2026-12-12",
-    "p": 19340.0
+    "p": 19999.34
    }
   ],
   "all_time_low": 19340.0,
-  "last_price": 19340.0,
+  "last_price": 19999.34,
   "last_notified_price": 19340.0
  }
 }
