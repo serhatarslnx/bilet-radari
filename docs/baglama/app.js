@@ -27,8 +27,17 @@ const LET_LATIN = ["c", "d", "e", "f", "g", "a", "b"];
 const ACC = { "#": 100, "♯": 100, b: -100, "♭": -100, k: -50, "+": 50 };
 const ACC_TXT = { 100: "♯", "-100": "♭", "-50": "♭½", 50: "♯½", 0: "" };
 const ACC_VF = { 100: "#", "-100": "b", "-50": "bs", 50: "+" };
-const TOKEN = /^(do|re|mi|fa|sol|la|si|[a-g])(#|♯|b|♭|k|\+)?(\d)?(?::(\d*\.?\d+(?:\/\d+)?))?(~)?$/i;
+const TOKEN = /^(do|re|mi|fa|sol|la|si|[a-g])(#|♯|b|♭|k|\+)?(\d)?(?::(\d*\.?\d+(?:\/\d+)?))?(?:@([0-5])?([↓↑duDU])?)?(~)?$/i;
 const REST = /^(-|sus)(?::(\d*\.?\d+(?:\/\d+)?))?$/i;
+/** "Akort: Do-Fa-Sib" → alt telin sesi; yazılı La4'ün çalınan yüksekliği (sent, 440 Hz'e göre) */
+function akortOffset(v) {
+  const m = String(v).trim().match(/^(do|re|mi|fa|sol|la|si|[a-g])(#|♯|b|♭)?/i);
+  if (!m) return null;
+  const rel = LET_CENTS[LETTER[m[1].toLowerCase()]] + (m[2] ? ACC[m[2]] ?? ACC[m[2].toLowerCase()] ?? 0 : 0);
+  let best = rel, bd = Infinity;
+  for (let o = -3; o <= 1; o++) { const c = rel + o * 1200, d = Math.abs(c + 1200) - (c > -1200 ? 0.5 : 0); if (d < bd) { bd = d; best = c; } }
+  return best; // uzun sap La akortu = -1200 (alt tel La3); en yakın oktav seçilir
+}
 const parseDur = (s) => { if (!s) return 1; if (s.includes("/")) { const [a, b] = s.split("/").map(Number); return a / b; } return Number(s); };
 
 /** algılanan perde (La4 = 0 sent) → okunur ad */
@@ -57,7 +66,7 @@ function usulInfo(usul) {
 }
 
 function parseSong(text) {
-  const meta = { title: "", artist: "", tempo: null, usul: "", tempoSource: "", source: "" };
+  const meta = { title: "", artist: "", tempo: null, usul: "", tempoSource: "", source: "", duzen: "", akort: "", akortOffset: null };
   const notes = [], lines = [], sections = [], bars = [], errors = [];
   let beat = 0, prev = 0, pendingComment = "", sec = null, lastLine = null;
   const ensureSec = () => { if (!sec) { sec = { name: "Bölüm 1", lines: [] }; sections.push(sec); } };
@@ -76,11 +85,13 @@ function parseSong(text) {
     }
     const h = line.match(/^#{1,3}\s*(.+)$/);
     if (h) { sec = { name: h[1].trim(), lines: [] }; sections.push(sec); return; }
-    const m = line.match(/^(başlık|baslik|title|tempo|usul|ölçü|olcu|tempokaynak|kaynak|derleyen|notaya alan|notalayan|söz-müzik|söz müzik|söz\/müzik|sanatçı|sanatci|besteci|yöre|yore)\s*:\s*(.*)$/i);
+    const m = line.match(/^(başlık|baslik|title|tempo|usul|ölçü|olcu|tempokaynak|kaynak|derleyen|notaya alan|notalayan|söz-müzik|söz müzik|söz\/müzik|sanatçı|sanatci|besteci|yöre|yore|düzen|duzen|akort)\s*:\s*(.*)$/i);
     if (m) {
       const k = m[1].toLocaleLowerCase("tr");
       const v = m[2].trim();
       if (k.startsWith("ba") || k === "title") meta.title = v;
+      else if (k === "düzen" || k === "duzen") { const d = v.toLocaleLowerCase("tr"); meta.duzen = /kara|bozuk/.test(d) ? "bozuk" : /ba[gğ]lama|normal/.test(d) ? "baglama" : ""; }
+      else if (k === "akort") { meta.akort = v; meta.akortOffset = akortOffset(v); }
       else if (k === "tempo") { const n = parseFloat(v); if (n > 0) meta.tempo = n; }
       else if (k === "tempokaynak") meta.tempoSource = v;
       else if (["usul", "ölçü", "olcu"].includes(k)) meta.usul = v;
@@ -107,9 +118,11 @@ function parseSong(text) {
         if (r[3]) c = st + (Number(r[3]) - 4) * 1200;
         else { c = st; let bd = Infinity; for (let o = -2; o <= 2; o++) { const cc = st + o * 1200, d = Math.abs(cc - prev); if (d < bd) { bd = d; c = cc; } } }
         const dur = parseDur(r[4]);
+        const fing = r[5] != null ? Number(r[5]) : null;
+        const tz = r[6] ? (/[↓d]/i.test(r[6]) ? "↓" : "↑") : null;
         if (!(dur > 0)) { errors.push(`Satır ${ln + 1}: "${tok}" süresi okunamadı`); continue; }
         const oct = 4 + Math.round((c - st) / 1200);
-        const n = { c, dur, beat, line: lines.length, label: LET_NAME[li] + ACC_TXT[accV], key: `${LET_LATIN[li]}/${oct}`, vfAcc: ACC_VF[accV], tie: !!r[5] };
+        const n = { c, dur, beat, line: lines.length, label: LET_NAME[li] + ACC_TXT[accV], key: `${LET_LATIN[li]}/${oct}`, vfAcc: ACC_VF[accV], tie: !!r[7], fing, tz };
         const p = notes[notes.length - 1];
         if (p && p.tie && p.c === c) n.tied = true; // bağ: önceki notanın devamı
         notes.push(n); prev = c; beat += dur;
@@ -132,7 +145,12 @@ function parseSong(text) {
 /* Çalışma planı: küçük parçalar → büyük parçalar → tamamı */
 function buildPlan(song) {
   const steps = [];
-  song.lines.forEach((l, i) => steps.push({ key: "k" + i, kind: "Küçük", name: l.name, start: l.start, end: l.end, comment: l.comment }));
+  const sig = (a, b) => song.notes.slice(a, b).map((n) => `${n.c}:${n.dur}${n.tie ? "~" : ""}`).join(" ");
+  const seenL = new Set(), seenB = new Set();
+  song.lines.forEach((l, i) => { // tekrar (|: :|, volta) açılınca aynı satır bir daha çalışılmaz
+    const k = sig(l.start, l.end); if (seenL.has(k)) return; seenL.add(k);
+    steps.push({ key: "k" + i, kind: "Küçük", name: l.name, start: l.start, end: l.end, comment: l.comment });
+  });
   let bigs = song.sections.map((s, i) => ({ name: s.name, start: song.lines[s.lines[0]].start, end: song.lines[s.lines.at(-1)].end, key: "b" + i }));
   if (bigs.length <= 1 && song.lines.length > 2) {
     bigs = [];
@@ -141,6 +159,7 @@ function buildPlan(song) {
       bigs.push({ name: `${i + 1}–${Math.min(i + 2, song.lines.length)}. satırlar`, start: a.start, end: b.end, key: "b" + i });
     }
   }
+  bigs = bigs.filter((b) => { const k = sig(b.start, b.end); if (seenB.has(k)) return false; seenB.add(k); return true; });
   if (bigs.length > 1) bigs.forEach((b) => steps.push({ ...b, kind: "Büyük" }));
   if (song.notes.length) steps.push({ key: "all", kind: "Tamamı", name: "Parçanın tamamı", start: 0, end: song.notes.length });
   return steps;
@@ -154,9 +173,13 @@ const neckFrets = () => (S.neck === "kisa" ? 20 : 24); // uzun sap ~23-24 perde,
 const neckMax = () => fretCents(neckFrets());
 const DUZEN = {
   baglama: { name: "Bağlama düzeni", strings: [{ name: "Üst", note: "Re", c: -700 }, { name: "Orta", note: "Sol", c: -200 }, { name: "Alt", note: "La", c: 0 }] },
-  bozuk: { name: "Bozuk (kara) düzen", strings: [{ name: "Üst", note: "Sol", c: -1400 }, { name: "Orta", note: "Re", c: -700 }, { name: "Alt", note: "La", c: 0 }] },
+  bozuk: { name: "Bozuk (kara) düzen", strings: [{ name: "Üst", note: "Sol", c: -200 }, { name: "Orta", note: "Re", c: -700 }, { name: "Alt", note: "La", c: 0 }] },
 };
-const strings = () => (DUZEN[S.duzen] || DUZEN.baglama).strings;
+const duzenKey = () => (song?.meta?.duzen || S.duzen);
+const duzenObj = () => DUZEN[duzenKey()] || DUZEN.baglama;
+const strings = () => duzenObj().strings;
+/** çalınan yükseklik: parçanın akortu (Akort: başlığı) ya da ayarlardaki/kalibrasyondaki kayma */
+const effOffset = () => { const c = LS.get("cal:" + curId, null); if (c != null) return c; return song?.meta?.akortOffset ?? S.offset; };
 
 function fretOn(s, c) {
   let rel = c - strings()[s].c;
@@ -176,6 +199,7 @@ function chooseString(c) {
   return best < 0 ? st.reduce((a, x, i) => (x.c < st[a].c ? i : a), 0) : best;
 }
 /** her notaya tel, perde, parmak (öneri) ve tezene yönü ekler */
+const FNAME = ["0 (boş)", "1 işaret", "2 orta", "3 yüzük", "4 serçe", "5 başparmak"];
 function annotate(song) {
   let base = 90, lastS = 2;
   song.notes.forEach((n, i) => {
@@ -185,8 +209,9 @@ function annotate(song) {
     const fr = ((n.beat % 1) + 1) % 1;
     if (Math.abs(fr * 4 - Math.round(fr * 4)) < 0.02) n.tez = Math.round(fr * 4) % 2 === 0 ? "↓" : "↑";
     else { const k = Math.round(fr * 3); n.tez = k === 1 ? "↑" : "↓"; } // üçleme
+    if (n.tz) n.tez = n.tz; // notada yazılı tezene
     if (n.c == null) return;
-    const s = chooseString(n.c);
+    const s = n.fing === 5 ? 0 : n.fing === 0 && n.c >= -10 ? 2 : chooseString(n.c); // 5 = başparmakla üst tel
     const p = fretOn(s, n.c);
     if (s !== lastS) base = 90;
     lastS = s;
@@ -197,6 +222,7 @@ function annotate(song) {
       else if (r > base + 440) base = r;
       finger = Math.min(3, 1 + Math.floor((r - base + 20) / 150));
     }
+    if (n.fing != null) finger = n.fing; // notada yazılı parmak
     n.pos = { ...p, finger };
   });
 }
@@ -252,7 +278,7 @@ function pluckBuffer(freq) {
   pluckCache.set(key, res);
   return res;
 }
-const writtenToHz = (c) => 440 * Math.pow(2, (c + S.offset) / 1200);
+const writtenToHz = (c) => 440 * Math.pow(2, (c + effOffset()) / 1200);
 /** bir notayı çift telden (hafif akort farkıyla) çalar, tezene sesini ekler */
 function pluck(c, t, dur, gain, out) {
   const f = writtenToHz(c);
@@ -325,7 +351,7 @@ function analyse(now) {
   if (rms > det.slow * 1.6 && rms > S.gate * 1.5 && now - det.lastOnset > 0.09) { det.lastOnset = now; det.event++; }
   det.slow = det.slow * 0.93 + rms * 0.07;
   let c = null;
-  if (rms > S.gate) { const p = yin(tbuf, ac.sampleRate); if (p && p.clarity > 0.8) c = 1200 * Math.log2(p.f / 440) - S.offset; }
+  if (rms > S.gate) { const p = yin(tbuf, ac.sampleRate); if (p && p.clarity > 0.8) c = 1200 * Math.log2(p.f / 440) - (calib ? 0 : effOffset()); }
   det.hist.push(c); if (det.hist.length > 6) det.hist.shift();
   const last = det.hist.slice(-3);
   if (last.every((v) => v != null) && Math.max(...last) - Math.min(...last) < 40) {
@@ -815,7 +841,7 @@ function draw(now) {
   ctx.font = `700 ${W < 500 ? 20 : 26}px system-ui, sans-serif`;
   ctx.fillText((song.meta.title || "Adsız parça").toLocaleUpperCase("tr"), 16, y + 30, W * 0.62);
   ctx.font = "13px system-ui, sans-serif"; ctx.fillStyle = "#c9d3e6";
-  ctx.fillText([song.meta.artist, "Uzun sap bağlama", (DUZEN[S.duzen] || DUZEN.baglama).name].filter(Boolean).join("  •  "), 16, y + 48, W * 0.62);
+  ctx.fillText([song.meta.artist, "Uzun sap bağlama", duzenObj().name, song.meta.akort ? song.meta.akort + " akort" : ""].filter(Boolean).join("  •  "), 16, y + 48, W * 0.62);
   ctx.textAlign = "right"; ctx.fillStyle = "#fff"; ctx.font = `700 ${W < 500 ? 15 : 18}px system-ui, sans-serif`;
   ctx.fillText(`♩ = ${Math.round(bpm())}${song.usul.ts ? "  |  " + song.usul.ts : ""}`, W - 16, y + 30);
   ctx.font = "12px system-ui, sans-serif"; ctx.fillStyle = "#c9d3e6";
@@ -870,7 +896,7 @@ function draw(now) {
   ctx.fillStyle = "#e8862a"; rr(ctx, px, y + 44, Math.max(10, pw * (totB ? el / totB : 0)), 10, 5); ctx.fill();
   if (n && n.pos && !isRest) {
     ctx.textAlign = "left"; ctx.fillStyle = "#4a4237"; ctx.font = "13px system-ui";
-    ctx.fillText(`${strings()[n.pos.s].name} tel (${strings()[n.pos.s].note}) · ${n.pos.fret ? n.pos.fret + ". perde" : "boş tel"} · parmak ${n.pos.finger || 0} · tezene ${n.tez}${n.lyric ? `   “${n.lyric}”` : ""}`, px, y + 74, pw);
+    ctx.fillText(`${strings()[n.pos.s].name} tel (${strings()[n.pos.s].note}) · ${n.pos.fret ? n.pos.fret + ". perde" : "boş tel"} · parmak ${FNAME[n.pos.finger || 0]} · tezene ${n.tez}${n.lyric ? `   “${n.lyric}”` : ""}`, px, y + 74, pw);
   }
   // sayım ve uyarılar
   if (run.active && run.kind !== "wait" && S0.curBeat < run.beatOffset) {
@@ -980,7 +1006,7 @@ function drawPanel(X, Y, W, H, n, nx, showMic, now) {
   }
   // lejant
   ctx.textAlign = "left"; ctx.fillStyle = "#6b6358"; ctx.font = "11px system-ui";
-  ctx.fillText(W >= 620 ? "Parmak: 0 boş tel • 1 işaret • 2 orta • 3 yüzük (öneri)   ·   Soluk mavi daire: sıradaki nota" : "Parmak: 0 boş • 1 işaret • 2 orta • 3 yüzük (öneri)", 14, Y + H - 8, W - 28);
+  ctx.fillText(W >= 620 ? "Parmak: 0 boş tel • 1 işaret • 2 orta • 3 yüzük • 4 serçe • 5 başparmak (üst tel)   ·   Soluk mavi daire: sıradaki nota" : "0 boş • 1 işaret • 2 orta • 3 yüzük • 4 serçe • 5 başparmak", 14, Y + H - 8, W - 28);
 }
 
 function updateReadout() {
@@ -1015,18 +1041,27 @@ function frame() {
 let calib = null;
 async function startCalib() {
   try { await startMic(); } catch (e) { $("#calib-msg").textContent = "Mikrofon açılamadı: " + e.message; return; }
-  calib = { t0: ac.currentTime, vals: [], old: S.offset }; S.offset = 0;
+  calib = { t0: ac.currentTime, vals: [] };
   $("#calib-msg").textContent = "Dinliyorum… alt teli (La) boş olarak birkaç kez çal.";
 }
 function calibTick(now) {
   if (det.stable != null) calib.vals.push(det.stable);
   if (now - calib.t0 > 4) {
     const v = calib.vals.sort((a, b) => a - b);
-    if (v.length < 8) { S.offset = calib.old; $("#calib-msg").textContent = "Ses yeterince net duyulmadı. Mikrofona yaklaşıp tekrar dene."; }
+    if (v.length < 8) { $("#calib-msg").textContent = "Ses yeterince net duyulmadı. Mikrofona yaklaşıp tekrar dene."; }
     else {
-      const med = v[Math.floor(v.length / 2)];
-      S.offset = Math.round(med); $("#s-offset").value = S.offset; saveSettings(); pluckCache.clear();
-      $("#calib-msg").textContent = `Alt tel ${(440 * Math.pow(2, med / 1200)).toFixed(1)} Hz duyuldu. Akort kayması ${S.offset} sent olarak kaydedildi.`;
+      const med = Math.round(v[Math.floor(v.length / 2)]);
+      const hz = (440 * Math.pow(2, med / 1200)).toFixed(1), heard = centsLabel(med);
+      const ak = song?.meta?.akortOffset;
+      if (ak != null) { // akortu yazılı parça: kalibrasyon bu parçaya kaydedilir
+        LS.set("cal:" + curId, med);
+        const d = med - ak, far = Math.abs(d - 1200 * Math.round(d / 1200)) > 60;
+        $("#calib-msg").textContent = `Alt tel ${hz} Hz (${heard}) duyuldu ve bu parça için kaydedildi.` + (far ? ` Not: parça "${song.meta.akort}" akort istiyor (alt tel ${centsLabel(ak)}); sazın şu an ${heard} akortta.` : "");
+      } else {
+        S.offset = med; $("#s-offset").value = S.offset; saveSettings();
+        $("#calib-msg").textContent = `Alt tel ${hz} Hz (${heard}) duyuldu. Akort kayması ${S.offset} sent olarak kaydedildi.`;
+      }
+      pluckCache.clear();
     }
     calib = null; if (!run.active) stopMic();
   }
@@ -1045,6 +1080,11 @@ const FORMAT_DOC = `UYGULAMANIN NOTA BİÇİMİ
 - Es: -:1 (dörtlük es), -:1/2 (sekizlik es).
 - Ölçü çizgisi: her ölçünün sonuna | konur.
 - Söz: nota satırının hemen altına ">" ile başlayan satıra, satırdaki her nota için bir hece yazılır (eslere hece verilmez, bağın devamına verilmez). Hecesi olmayan nota için _ yazılır. Ör: "> Sa na bir _ gün ol sun"
+- Parmak ve tezene (notada yazılıysa MUTLAKA aktar): sürenin ardından @ + parmak numarası + tezene yönü. d = ↓ (üstten alta), u = ↑ (alttan üste).
+  Parmak: 0 boş tel, 1 işaret, 2 orta, 3 yüzük, 4 serçe, 5 başparmak (üst teldeki nota). Ör: Fa5:1/2@4u  Sib4:1/2@5d  La4:1@0d
+  Yalnız tezene yazılıysa: Re5:1@d ; bağ varsa ~ en sona: Re5:1@2d~
+- Düzen ve akort notada yazılıysa başlık olarak ekle: "Düzen: Kara" (kara/bozuk düzen) ya da "Düzen: Bağlama"; "Akort: Do-Fa-Sib" (alt-orta-üst telin gerçek sesleri; yazı yine alt tel boşu = La4 olacak şekilde).
+- Tekrar işaretleri (|: :|) ve 1./2. dönüşler (volta) açılarak, çalınış sırasıyla yazılır.
 - İcra notu: satırın üstüne "// ..." (hangi tel, tezene, süsleme, çarpma).
 Çalgı: uzun sap bağlama (alt tel La, melodi çoğunlukla alt telde).`;
 
