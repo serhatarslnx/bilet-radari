@@ -125,7 +125,7 @@ Sonuçlar `data/results.json` dosyasına yazılır. Bildirim için yukarıdaki d
 
 ## Bağlama Çalıştırıcı (ek uygulama)
 
-`docs/baglama/` klasöründe ayrı bir uygulama vardır. Bilet radarından bağımsız çalışır ve `https://KULLANICI-ADIN.github.io/bilet-radari/baglama/` adresinde açılır. Bağlamanı mikrofondan dinler, basman gereken perdeyi sap üzerinde gösterir ve yanlış bastığın notaları hata defterine yazar. Parçayı önce küçük parçalara, sonra büyük parçalara, en son tamamına bölerek çalıştırır. İsteğe bağlı Claude API anahtarıyla tempoyu web'den araştırır, notayı uygulamanın biçimine çevirir ve hatalarına göre öneri verir. Kullanımı uygulamanın içindeki "Nasıl kullanılır?" bölümünde anlatılır.
+`docs/baglama/` klasöründe ayrı bir uygulama vardır. Bilet radarından bağımsız çalışır ve `https://KULLANICI-ADIN.github.io/bilet-radari/baglama/` adresinde açılır. Uzun sap bağlama içindir. Nota görselini (JPEG/PNG) yükleyince yapay zekâ porteyi okuyup parçayı kurar; parça porte üzerinde nota adları ve sözlerle, sapta parmak, tel ve tezene yönüyle gösterilir. Bağlamanı mikrofondan dinler ve yanlış bastığın notaları hata defterine yazar. Parçayı önce küçük parçalara, sonra büyük parçalara, en son tamamına bölerek çalıştırır. İsteğe bağlı Claude API anahtarıyla tempoyu web'den araştırır, notayı uygulamanın biçimine çevirir ve hatalarına göre öneri verir. Kullanımı uygulamanın içindeki "Nasıl kullanılır?" bölümünde anlatılır.
 
 ## Dosyalar
 

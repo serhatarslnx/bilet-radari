@@ -33,8 +33,6 @@
       <div class="step-name" id="step-name"></div>
       <canvas id="stage" aria-label="Notalar ve bağlama sapı"></canvas>
       <div class="readout">
-        <div><span class="lbl">Şimdi</span><b id="r-now">—</b><small id="r-pos"></small></div>
-        <div><span class="lbl">Sonra</span><b id="r-next">—</b></div>
         <div><span class="lbl">Duyduğum</span><b id="r-heard">—</b><small id="r-dev"></small></div>
         <div><span class="lbl">Doğruluk</span><b id="r-acc">—</b><small id="r-count"></small></div>
       </div>
@@ -44,7 +42,7 @@
           <button data-mode="wait" class="on" role="radio" aria-checked="true">Bekleyen</button>
           <button data-mode="tempo" role="radio" aria-checked="false">Tempolu</button>
         </div>
-        <label class="speed">Hız <input type="range" id="speed" min="40" max="120" step="5" value="70"> <span id="speed-v"></span></label>
+        <label class="speed">Hız <input type="range" id="speed" min="40" max="120" step="5" value="100"> <span id="speed-v"></span></label>
         <label class="chk"><input type="checkbox" id="metro" checked> Metronom</label>
         <label class="chk"><input type="checkbox" id="loop"> Döngü</label>
       </div>
@@ -52,10 +50,16 @@
         <button class="btn" id="btn-listen">▶ Doğru icrayı dinle</button>
         <button class="btn primary" id="btn-play">🎤 Çalmaya başla</button>
         <button class="btn" id="btn-stop" disabled>■ Durdur</button>
-        <button class="btn ghost" id="btn-video" title="Dinleme modunu video olarak indir">🎬 Video indir</button>
+        <button class="btn ghost" id="btn-video" title="Doğru icrayı video olarak indir">🎬 Video indir</button>
+        <button class="btn ghost" id="btn-full" title="Tam ekran">⛶</button>
       </div>
       <div class="result" id="result" hidden></div>
     </section>
+
+    <details class="orig" id="orig" hidden>
+      <summary>Orijinal nota görseli</summary>
+      <div id="orig-imgs" class="orig-imgs"></div>
+    </details>
 
     <section class="errors">
       <div class="row"><h2>Hata defteri</h2><span class="spacer"></span>
@@ -72,7 +76,7 @@
         <summary>Nasıl kullanılır?</summary>
         <ol>
           <li><b>Ayarlar → Akort kalibrasyonu</b>: alt teli (La) boş çal. Uygulama sazının akordunu öğrenir. Uzun sap bağlama için ayarlıdır (bağlama düzeni: alt La, orta Sol, üst Re). Hangi ahenkte çaldığın fark etmez.</li>
-          <li><b>Parçalar</b>: notaları yaz ya da yapıştır. Her satır küçük bir parça olur, <code>## Bölüm</code> başlıkları büyük parçaları ayırır.</li>
+          <li><b>Parçalar → Nota görseli yükle</b>: notanın JPEG fotoğrafını seç; yapay zekâ porteyi okuyup parçayı kurar. Ya da notaları elle yaz/yapıştır. Her satır küçük bir parça olur, <code>## Bölüm</code> başlıkları büyük parçaları ayırır.</li>
           <li><b>Doğru icrayı dinle</b>: parçayı doğru tempoda çalar. Notalar akar, sapta basılacak perde yanar.</li>
           <li><b>Çalmaya başla</b>: <i>Bekleyen</i> modda sen doğru basana kadar bekler. <i>Tempolu</i> modda metronomla akar, zamanında basmadığın notayı kaçırılmış sayar.</li>
           <li>Ayarlardaki doğruluk ve tekrar şartını tutturunca parça tamamlanır ve sıradakine geçilir. Önce küçük parçalar, sonra büyük parçalar, en son parçanın tamamı çalışılır.</li>
@@ -86,6 +90,12 @@
   <dialog id="dlg-edit" class="dlg">
     <form method="dialog" class="dlg-in">
       <div class="row"><h3>Parça</h3><span class="spacer"></span><button class="btn ghost" value="close">Kapat</button></div>
+      <div class="img-drop">
+        <label class="btn primary">📷 Nota görseli yükle (JPEG/PNG)
+          <input type="file" id="img-in" accept="image/*" multiple hidden></label>
+        <span class="hint">Notanın fotoğrafını ya da taramasını seç (birden çok sayfa olabilir). Yapay zekâ porteyi okur, tekrarları açar, sözleri hizalar. Tempo notada yoksa araştırır. Yeni parça olarak eklenir.</span>
+      </div>
+      <div id="thumbs" class="thumbs"></div>
       <textarea id="song-text" spellcheck="false" rows="16"></textarea>
       <p class="hint" id="parse-msg"></p>
       <div class="row wrap">
@@ -104,13 +114,18 @@
     <form method="dialog" class="dlg-in">
       <div class="row"><h3>Ayarlar</h3><span class="spacer"></span><button class="btn ghost" value="close">Kapat</button></div>
       <fieldset><legend>Akort</legend>
-        <label>Sap <select id="s-neck"><option value="uzun">Uzun sap (bağlama düzeni)</option><option value="kisa">Kısa sap</option></select></label>
+        <label>Sap <select id="s-neck"><option value="uzun">Uzun sap (24 perde)</option><option value="kisa">Kısa sap (20 perde)</option></select></label>
+        <label>Düzen <select id="s-duzen"><option value="baglama">Bağlama düzeni (üst Re · orta Sol · alt La)</option><option value="bozuk">Bozuk / kara düzen (üst Sol · orta Re · alt La)</option></select></label>
         <div class="row wrap"><button type="button" class="btn" id="btn-calib">Kalibre et: alt teli (La) boş çal</button><span id="calib-msg" class="hint"></span></div>
         <label>Akort kayması (sent, yazılan La4'e göre) <input type="number" id="s-offset" step="1"></label>
         <label class="chk"><input type="checkbox" id="s-octfree"> Oktav farkını yok say (önerilir)</label>
         <label>Perde toleransı (sent) <input type="number" id="s-tol" min="10" max="80" step="5"></label>
         <label>Mikrofon eşiği <input type="range" id="s-gate" min="0.002" max="0.05" step="0.002"></label>
         <label>Mikrofon gecikmesi (ms, tempolu mod) <input type="number" id="s-lat" min="0" max="300" step="10"></label>
+      </fieldset>
+      <fieldset><legend>Doğru icra sesi</legend>
+        <label class="chk"><input type="checkbox" id="s-dem"> Açık tellerden dem (tezene aşağı vuruşta diğer teller de tınlar)</label>
+        <label class="chk"><input type="checkbox" id="s-fill"> Uzun notaları tezene tekrarıyla doldur</label>
       </fieldset>
       <fieldset><legend>Geçme şartı</legend>
         <label>En az doğruluk (%) <input type="number" id="s-pass" min="50" max="100" step="5"></label>
@@ -120,6 +135,7 @@
         <p class="hint">Tempo araştırma, nota dönüştürme ve koçluk için kullanılır. Anahtar yalnızca bu cihazda saklanır ve sadece api.anthropic.com'a gönderilir. Anahtarı console.anthropic.com → API Keys sayfasından alabilirsin.</p>
         <label>API anahtarı <input type="password" id="s-key" autocomplete="off" placeholder="sk-ant-..."></label>
         <label>Model <input type="text" id="s-model"></label>
+        <label class="chk"><input type="checkbox" id="s-verify"> Nota görselini okuduktan sonra ikinci bir kontrol turu yap (daha doğru, daha yavaş)</label>
       </fieldset>
       <fieldset><legend>Yedek</legend>
         <div class="row wrap"><button type="button" class="btn" id="btn-export">Dışa aktar</button>
@@ -129,6 +145,7 @@
     </form>
   </dialog>
 
+  <script src="vendor/vexflow-bravura.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
