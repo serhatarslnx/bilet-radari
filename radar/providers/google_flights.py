@@ -6,6 +6,8 @@ değiştirirse bozulabilir. O durumda `pip install -U fast-flights` genelde yete
 """
 from __future__ import annotations
 
+import random
+import time
 from datetime import datetime, timedelta
 from urllib.parse import urlencode
 
@@ -51,15 +53,25 @@ class GoogleFlightsProvider(Provider):
         from fast_flights import FlightsNotFound, get_flights
 
         q = self._query(req)
-        self.budget.take()
-        try:
-            result = get_flights(q)
-        except FlightsNotFound:
-            self.consecutive_failures = 0
-            return []
-        except Exception as e:  # noqa: BLE001 - kütüphane sayfa değişince çeşitli hatalar atabilir
-            self.consecutive_failures += 1
-            raise ProviderError(f"Google Flights yanıtı okunamadı: {type(e).__name__}: {e}") from e
+        result = None
+        for attempt in (1, 2):
+            self.budget.take()
+            try:
+                result = get_flights(q)
+                break
+            except FlightsNotFound:
+                self.consecutive_failures = 0
+                return []
+            except Exception as e:  # noqa: BLE001 - kütüphane sayfa değişince çeşitli hatalar atabilir
+                # Google bazen araya bir yönlendirme sayfası (sgsync) koyuyor; kısa bir beklemeyle
+                # ikinci deneme çoğunlukla düzgün sonuç veriyor.
+                if attempt == 1:
+                    log.info("google %s→%s %s: ilk deneme okunamadı, tekrar deneniyor",
+                             req.origin_code, req.destination_code, req.date)
+                    time.sleep(random.uniform(4, 8))
+                    continue
+                self.consecutive_failures += 1
+                raise ProviderError(f"Google Flights yanıtı okunamadı: {type(e).__name__}: {e}") from e
         self.consecutive_failures = 0
 
         link = self.link(req)

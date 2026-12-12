@@ -45,6 +45,7 @@ def test_google_error_counts(monkeypatch):
     def boom(q):
         raise AttributeError("'NoneType' object has no attribute 'text'")
     monkeypatch.setattr(fast_flights, "get_flights", boom)
+    monkeypatch.setattr(gf.time, "sleep", lambda s: None)
     p = gf.GoogleFlightsProvider(SETTINGS, Budget(10, (0, 0)), fx())
     req = SearchRequest("ESB", "BUD", "2027-03-06", 1, "none", None, "TRY")
     for _ in range(3):
@@ -53,6 +54,22 @@ def test_google_error_counts(monkeypatch):
         except Exception:
             pass
     assert p.consecutive_failures == 3
+    assert p.budget.used == 6  # her sorgu bir kez tekrar denendi
+
+
+def test_google_retry_recovers(monkeypatch):
+    calls = {"n": 0}
+
+    def flaky(q):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise AttributeError("'NoneType' object has no attribute 'text'")
+        return fast_flights.ResultList([])
+    monkeypatch.setattr(fast_flights, "get_flights", flaky)
+    monkeypatch.setattr(gf.time, "sleep", lambda s: None)
+    p = gf.GoogleFlightsProvider(SETTINGS, Budget(10, (0, 0)), fx())
+    assert p.search(SearchRequest("ESB", "BUD", "2027-03-06", 1, "checked", 1, "TRY")) == []
+    assert calls["n"] == 2 and p.consecutive_failures == 0
 
 
 def test_db_parse(monkeypatch):
