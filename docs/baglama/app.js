@@ -15,7 +15,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<
 
 /* ======================= Ayarlar ======================= */
 const DEFAULTS = { apiKey: "", model: "claude-opus-5-5", offset: -1200, tol: 35, octFree: true, gate: 0.01, latency: 80,
-  passAcc: 90, passCount: 2, neck: "uzun", duzen: "baglama", dem: true, fill: false, verify: true };
+  passAcc: 90, passCount: 2, neck: "uzun", duzen: "baglama", dem: true, fill: false, verify: true, akort: "Do-Fa-Sib" };
 let S = { ...DEFAULTS, ...LS.get("settings", {}) };
 const saveSettings = () => LS.set("settings", S);
 
@@ -179,7 +179,13 @@ const duzenKey = () => (song?.meta?.duzen || S.duzen);
 const duzenObj = () => DUZEN[duzenKey()] || DUZEN.baglama;
 const strings = () => duzenObj().strings;
 /** çalınan yükseklik: parçanın akortu (Akort: başlığı) ya da ayarlardaki/kalibrasyondaki kayma */
-const effOffset = () => { const c = LS.get("cal:" + curId, null); if (c != null) return c; return song?.meta?.akortOffset ?? S.offset; };
+const curAkort = () => (song?.meta?.akort || S.akort || "").trim();
+const akKey = (a) => { const m = a.match(/^(do|re|mi|fa|sol|la|si|[a-g])(#|♯|b|♭)?/i); return m ? (m[1] + (m[2] || "")).toLowerCase().replace("♯", "#").replace("♭", "b") : ""; };
+const effOffset = () => {
+  const a = curAkort(); if (!a || akortOffset(a) == null) return S.offset;
+  const c = LS.get("cal:ak:" + akKey(a), null); // bu akort için kalibrasyonla ölçülen gerçek yükseklik (oktav dahil)
+  return c != null ? c : akortOffset(a);
+};
 
 function fretOn(s, c) {
   let rel = c - strings()[s].c;
@@ -841,7 +847,7 @@ function draw(now) {
   ctx.font = `700 ${W < 500 ? 20 : 26}px system-ui, sans-serif`;
   ctx.fillText((song.meta.title || "Adsız parça").toLocaleUpperCase("tr"), 16, y + 30, W * 0.62);
   ctx.font = "13px system-ui, sans-serif"; ctx.fillStyle = "#c9d3e6";
-  ctx.fillText([song.meta.artist, "Uzun sap bağlama", duzenObj().name, song.meta.akort ? song.meta.akort + " akort" : ""].filter(Boolean).join("  •  "), 16, y + 48, W * 0.62);
+  ctx.fillText([song.meta.artist, "Uzun sap bağlama", duzenObj().name, curAkort() ? curAkort() + " akort" : ""].filter(Boolean).join("  •  "), 16, y + 48, W * 0.62);
   ctx.textAlign = "right"; ctx.fillStyle = "#fff"; ctx.font = `700 ${W < 500 ? 15 : 18}px system-ui, sans-serif`;
   ctx.fillText(`♩ = ${Math.round(bpm())}${song.usul.ts ? "  |  " + song.usul.ts : ""}`, W - 16, y + 30);
   ctx.font = "12px system-ui, sans-serif"; ctx.fillStyle = "#c9d3e6";
@@ -1052,11 +1058,13 @@ function calibTick(now) {
     else {
       const med = Math.round(v[Math.floor(v.length / 2)]);
       const hz = (440 * Math.pow(2, med / 1200)).toFixed(1), heard = centsLabel(med);
-      const ak = song?.meta?.akortOffset;
-      if (ak != null) { // akortu yazılı parça: kalibrasyon bu parçaya kaydedilir
-        LS.set("cal:" + curId, med);
+      const akn = curAkort(), ak = akn ? akortOffset(akn) : null;
+      if (ak != null) { // akort biliniyor: ölçüm bu akortun gerçek yüksekliği olarak saklanır
         const d = med - ak, far = Math.abs(d - 1200 * Math.round(d / 1200)) > 60;
-        $("#calib-msg").textContent = `Alt tel ${hz} Hz (${heard}) duyuldu ve bu parça için kaydedildi.` + (far ? ` Not: parça "${song.meta.akort}" akort istiyor (alt tel ${centsLabel(ak)}); sazın şu an ${heard} akortta.` : "");
+        if (!far) LS.set("cal:ak:" + akKey(akn), med);
+        $("#calib-msg").textContent = far
+          ? `Alt tel ${hz} Hz (${heard}) duyuldu. Bu parça ${akn} akort istiyor (alt tel ${centsLabel(ak)}). Sazını akort edip tekrar kalibre et.`
+          : `Alt tel ${hz} Hz (${heard}) duyuldu. ${akn} akortlu tüm parçalar bu yükseklikte çalınacak.`;
       } else {
         S.offset = med; $("#s-offset").value = S.offset; saveSettings();
         $("#calib-msg").textContent = `Alt tel ${hz} Hz (${heard}) duyuldu. Akort kayması ${S.offset} sent olarak kaydedildi.`;
@@ -1151,7 +1159,7 @@ Yanıtında tek bir \`\`\`baglama kod bloğu ver. Ardından en fazla 4 cümleyle
 async function importFromImages(files) {
   const msgEl = $("#ai-msg");
   const msg = (t, err) => { msgEl.textContent = t; msgEl.className = "hint" + (err ? " err" : ""); };
-  if (!S.apiKey) { msg("Görselden okuma için Ayarlar'a Claude API anahtarı girmelisin.", true); return; }
+  if (!S.apiKey) { msg("API anahtarı yok: yukarıdaki \"Notayı yapay zekâyla hazırla\" düğmesini kullan (anahtar gerekmez).", true); return; }
   try {
     msg("Görseller hazırlanıyor…");
     const imgs = [];
@@ -1266,14 +1274,14 @@ $("#song").onchange = (e) => { stopAll(); curId = e.target.value; loadSong(); };
 function fillSettings() {
   $("#s-offset").value = S.offset; $("#s-octfree").checked = S.octFree; $("#s-tol").value = S.tol; $("#s-gate").value = S.gate;
   $("#s-lat").value = S.latency; $("#s-pass").value = S.passAcc; $("#s-count").value = S.passCount; $("#s-key").value = S.apiKey; $("#s-model").value = S.model;
-  $("#s-neck").value = S.neck; $("#s-duzen").value = S.duzen; $("#s-dem").checked = S.dem; $("#s-fill").checked = S.fill; $("#s-verify").checked = S.verify;
+  $("#s-neck").value = S.neck; $("#s-duzen").value = S.duzen; $("#s-dem").checked = S.dem; $("#s-fill").checked = S.fill; $("#s-verify").checked = S.verify; $("#s-akort").value = S.akort || "";
 }
 $("#btn-settings").onclick = () => { fillSettings(); $("#calib-msg").textContent = ""; $("#dlg-settings").showModal(); };
 $("#btn-s-save").onclick = () => {
   S.offset = +$("#s-offset").value || 0; S.octFree = $("#s-octfree").checked; S.tol = +$("#s-tol").value || 35; S.gate = +$("#s-gate").value;
   S.latency = +$("#s-lat").value || 0; S.passAcc = +$("#s-pass").value || 90; S.passCount = +$("#s-count").value || 1;
   S.apiKey = $("#s-key").value.trim(); S.model = $("#s-model").value.trim() || DEFAULTS.model;
-  S.neck = $("#s-neck").value; S.duzen = $("#s-duzen").value; S.dem = $("#s-dem").checked; S.fill = $("#s-fill").checked; S.verify = $("#s-verify").checked;
+  S.neck = $("#s-neck").value; S.duzen = $("#s-duzen").value; S.dem = $("#s-dem").checked; S.fill = $("#s-fill").checked; S.verify = $("#s-verify").checked; S.akort = $("#s-akort").value.trim();
   saveSettings(); pluckCache.clear(); $("#dlg-settings").close(); loadSong();
 };
 $("#btn-calib").onclick = startCalib;
@@ -1309,7 +1317,27 @@ document.addEventListener("keydown", (e) => {
   if (e.code === "Space") { e.preventDefault(); run.active ? stopAll(run.kind !== "listen" && run.done > 0) : startPractice(); }
 });
 
+/* Nota hazırlayıcıdan (Claude) gelen parça: #ekle=<sıkıştırılmış metin> */
+async function importFromHash() {
+  const m = location.hash.match(/^#ekle=([zp])([A-Za-z0-9_-]+)$/);
+  if (!m) return;
+  history.replaceState(null, "", location.pathname + location.search);
+  try {
+    const bin = atob(m[2].replace(/-/g, "+").replace(/_/g, "/")), u = Uint8Array.from(bin, (ch) => ch.charCodeAt(0));
+    const bytes = m[1] === "z" ? new Uint8Array(await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer()) : u;
+    const text = new TextDecoder().decode(bytes);
+    const p = parseSong(text); if (!p.notes.length) throw new Error("nota yok");
+    const same = songs.find((x) => parseSong(x.text).meta.title === p.meta.title && p.meta.title);
+    if (same && confirm(`"${p.meta.title}" zaten var. Yeni hazırlananla değiştirilsin mi? (İptal: ayrı parça olarak eklenir)`)) {
+      same.text = text; same.tempoTried = true; curId = same.id; LS.set("prog:" + curId, {}); LS.set("err:" + curId, []);
+    } else { const id = "p" + Date.now().toString(36); songs.push({ id, text, tempoTried: true }); curId = id; }
+    LS.set("songs", songs); loadSong();
+    setTimeout(() => alert(`"${p.meta.title || "Yeni parça"}" eklendi: ${p.notes.length} nota${p.meta.tempo ? `, ♩=${p.meta.tempo}` : ""}. Doğru icrayı dinleyebilirsin.`), 300);
+  } catch (e) { alert("Gelen parça okunamadı: " + e.message); }
+}
 fit();
 loadSong();
+importFromHash();
+window.addEventListener("hashchange", importFromHash);
 speedLbl();
 requestAnimationFrame(frame);

@@ -92,7 +92,11 @@
     <form method="dialog" class="dlg-in">
       <div class="row"><h3>Parça</h3><span class="spacer"></span><button class="btn ghost" value="close">Kapat</button></div>
       <div class="img-drop">
-        <label class="btn primary">📷 Nota görseli yükle (JPEG/PNG)
+        <a class="btn primary" href="https://claude.ai/artifact/CFbGWFgMoVARvfdb3A4LBz" target="_blank" rel="noopener">✨ Notayı yapay zekâyla hazırla (anahtarsız)</a>
+        <span class="hint">Claude'daki Nota hazırlayıcı açılır: fotoğrafı yükle; okuma, kontrol, tempo, parmak ve tezene kendiliğinden yapılır, "Bağlama Çalıştırıcı'da aç" ile parça buraya gelir.</span>
+      </div>
+      <div class="img-drop">
+        <label class="btn">📷 Kendi API anahtarımla görsel yükle
           <input type="file" id="img-in" accept="image/*" multiple hidden></label>
         <span class="hint">Notanın fotoğrafını ya da taramasını seç (birden çok sayfa olabilir). Yapay zekâ porteyi okur, tekrarları açar, sözleri hizalar. Tempo notada yoksa araştırır. Yeni parça olarak eklenir.</span>
       </div>
@@ -117,8 +121,10 @@
       <fieldset><legend>Akort</legend>
         <label>Sap <select id="s-neck"><option value="uzun">Uzun sap (24 perde)</option><option value="kisa">Kısa sap (20 perde)</option></select></label>
         <label>Düzen <select id="s-duzen"><option value="baglama">Bağlama düzeni (üst Re · orta Sol · alt La)</option><option value="bozuk">Bozuk / kara düzen (üst Sol · orta Re · alt La)</option></select></label>
-        <div class="row wrap"><button type="button" class="btn" id="btn-calib">Kalibre et: alt teli (La) boş çal</button><span id="calib-msg" class="hint"></span></div>
-        <label>Akort kayması (sent, yazılan La4'e göre) <input type="number" id="s-offset" step="1"></label>
+        <label>Sazımın akortu (alt-orta-üst tel, akort cihazındaki ad) <input type="text" id="s-akort" placeholder="Do-Fa-Sib"></label>
+        <p class="hint">Nota La kararlı yazılır (alt telin boşu La4); doğru icra bu akortun gerçek seslerinde çalınır. Notada "Akort:" satırı varsa o kullanılır. Kalibrasyon akortun oktavını sazından öğrenir.</p>
+        <div class="row wrap"><button type="button" class="btn" id="btn-calib">Kalibre et: alt teli boş çal</button><span id="calib-msg" class="hint"></span></div>
+        <label>Akort kayması (sent; yalnız akort boşsa kullanılır) <input type="number" id="s-offset" step="1"></label>
         <label class="chk"><input type="checkbox" id="s-octfree"> Oktav farkını yok say (önerilir)</label>
         <label>Perde toleransı (sent) <input type="number" id="s-tol" min="10" max="80" step="5"></label>
         <label>Mikrofon eşiği <input type="range" id="s-gate" min="0.002" max="0.05" step="0.002"></label>

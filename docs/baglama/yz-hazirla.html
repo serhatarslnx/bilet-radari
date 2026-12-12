@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bağlama nota hazırlayıcı</title>
+<meta name="claude:search" content="Bağlama için nota hazırlama sayfası. Nota fotoğrafını (JPEG) yüklersin; yapay zekâ porteyi okur, kontrol eder, tempo, parmak ve tezene bilgisini tamamlar ve parçayı Bağlama Çalıştırıcı uygulamasına tek tıkla aktarır. Krem kâğıt zemin üzerinde ceviz tonları ve turuncu vurgular.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f6f1e7,#1c140e);--paper:light-dark(#fffdf8,#2a1f16);--ink:light-dark(#2b1d12,#f3e9da);--mute:light-dark(#6e5d4b,#b9a68f);--wood:light-dark(#5a3a22,#c58b52);--acc:#e2741f;--line:light-dark(#e2d6c2,#45352a);--ok:light-dark(#2f7d3a,#7fcf86);--bad:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Figtree,system-ui,sans-serif;overflow-x:clip}
+header{background:var(--wood);color:#fff7ec;padding:22px 16px 26px}
+header div,main{max-width:1100px;margin:0 auto}
+h1{font-size:clamp(30px,5vw,46px);line-height:1.05;margin:0 0 6px;font-weight:800}
+header p{margin:0;max-width:62ch;color:#f6e3c8}
+main{padding:18px 16px 40px;display:grid;gap:18px;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)}
+@media(max-width:820px){main{grid-template-columns:minmax(0,1fr)}}
+section{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:16px}
+h2{font-size:19px;margin:0 0 10px}
+.drop{display:grid;place-items:center;text-align:center;min-height:240px;border:2px dashed var(--acc);border-radius:12px;padding:16px;cursor:pointer;background:light-dark(#fff6ea,#33251a)}
+.drop.on{background:light-dark(#ffe9d2,#45301f)}
+.drop b{font-size:20px;display:block}
+.drop input{position:absolute;opacity:0;width:1px;height:1px}
+.thumbs{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.thumbs img{height:130px;border-radius:6px;border:1px solid var(--line);background:#fff}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:end;margin-top:12px}
+label{display:grid;gap:4px;font-size:14px;color:var(--mute)}
+input[type=text],select,textarea{font:16px Figtree,system-ui,sans-serif;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;min-height:44px}
+textarea{width:100%;font:14px/1.5 ui-monospace,Menlo,monospace;min-height:150px;resize:vertical}
+button,.btn{font:600 16px Figtree,system-ui,sans-serif;min-height:44px;padding:10px 16px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer;text-decoration:none;display:inline-flex;align-items:center}
+.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+ol.steps{list-style:none;padding:0;margin:0;display:grid;gap:8px}
+ol.steps li{display:grid;grid-template-columns:28px minmax(0,1fr);gap:8px;align-items:start;color:var(--mute)}
+ol.steps li i{width:24px;height:24px;border-radius:50%;border:2px solid var(--line);display:grid;place-items:center;font-style:normal;font-size:13px;font-weight:800}
+ol.steps li.run{color:var(--ink)}ol.steps li.run i{border-color:var(--acc);animation:p 1s infinite alternate}
+ol.steps li.done{color:var(--ink)}ol.steps li.done i{background:var(--ok);border-color:var(--ok);color:#fff}
+ol.steps li.err i{background:var(--bad);border-color:var(--bad);color:#fff}
+@keyframes p{to{box-shadow:0 0 0 5px color-mix(in srgb,var(--acc) 30%,transparent)}}
+@media(prefers-reduced-motion:reduce){ol.steps li.run i{animation:none}}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+.chips span{background:var(--bg);border:1px solid var(--line);border-radius:99px;padding:3px 10px;font-size:14px}
+.note{font-size:14px;color:var(--mute);white-space:pre-wrap}
+.err{color:var(--bad)}
+.live{font:13px/1.4 ui-monospace,monospace;color:var(--mute);max-height:90px;overflow:auto;white-space:pre-wrap;margin-top:8px}
+.wide{grid-column:1/-1}
+details summary{cursor:pointer;font-weight:600}
+</style>
+</head>
+<body>
+<header><div>
+<h1>Bağlama nota hazırlayıcı</h1>
+<p>Nota fotoğrafını yükle. Yapay zekâ porteyi okur, ikinci kez kontrol eder, tempo, parmak ve tezene bilgisini tamamlar. Sonra parçayı tek tıkla Bağlama Çalıştırıcı'ya aktarırsın; doğru icra ve çalışma orada.</p>
+</div></header>
+<main>
+<section>
+<h2>1. Notayı ver</h2>
+<label class="drop" id="drop"><span><b>Nota fotoğrafı seç ya da buraya bırak</b>JPEG, PNG · birden çok sayfa olabilir<input type="file" id="file" accept="image/*" multiple></span></label>
+<div class="thumbs" id="thumbs"></div>
+<details style="margin-top:12px"><summary>Ya da notayı yazıyla yapıştır</summary>
+<textarea id="raw" placeholder="Herhangi bir yazımla notalar, sözler, tempo…"></textarea>
+<div class="row"><button id="go-text">Yazıdan hazırla</button></div>
+</details>
+<div class="row">
+<label>Düzen <select id="duzen"><option value="Kara">Kara (bozuk) düzen</option><option value="Bağlama">Bağlama düzeni</option></select></label>
+<label>Akort (alt-orta-üst) <input type="text" id="akort" value="Do-Fa-Sib" size="10"></label>
+<label>Karar <input type="text" id="karar" value="La" size="4"></label>
+</div>
+<p class="note">Notada düzen ya da akort yazmıyorsa bu değerler kullanılır. Yazılı nota La kararlıdır: alt telin boşu La4 olarak yazılır, sazında gerçek sesi akortla belirlenir.</p>
+</section>
+<section>
+<h2>2. Yapay zekâ hazırlıyor</h2>
+<ol class="steps" id="steps"></ol>
+<div class="live" id="live"></div>
+<p id="status" class="note">Bir nota yüklediğinde kendiliğinden başlar.</p>
+</section>
+<section class="wide" id="res" hidden>
+<h2>3. Hazır</h2>
+<div class="chips" id="chips"></div>
+<div class="row" style="margin:0 0 10px">
+<a class="btn pri" id="open" href="#" target="_blank" rel="noopener">Bağlama Çalıştırıcı'da aç</a>
+<button id="copy">Metni kopyala</button>
+<span id="copied" class="note"></span>
+</div>
+<p class="note">Bağlantı parçayı uygulamaya ekler. Bağlantı açılmazsa metni kopyalayıp uygulamada Parçalar → Yeni ile yapıştır ve Kaydet'e bas.</p>
+<textarea id="out" rows="16"></textarea>
+<p class="note" id="remarks"></p>
+</section>
+</main>
+<script>
+{
+const APP = "https://serhatarslnx.github.io/bilet-radari/baglama/";
+const FORMAT_DOC = "UYGULAMANIN NOTA BİÇİMİ\n- Başlık satırları (her biri ayrı satırda): \"Başlık: ...\", \"Söz-Müzik: ...\" (ya da \"Sanatçı:\"), \"Usul: 4/4\" (ölçü sayısı), \"Tempo: \u003cdörtlük nota için dakikadaki vuruş>\", \"TempoKaynak: \u003ctempo nereden alındı>\", \"Kaynak: \u003ckaynak kişi / derleyen / notaya alan>\".\n- \"## Bölüm adı\" büyük parçayı başlatır (ör. \"## Giriş (saz)\", \"## 1. kıta\", \"## Nakarat\").\n- Bölüm altındaki her nota satırı ayrı çalışılacak küçük bir parçadır: 1 ya da 2 ölçü.\n- Nota: Do Re Mi Fa Sol La Si + işaret + oktav + \":\" + süre. Örnek: La4:1/2  Sib4:1/2  Do#5:1  Re5:2\n  İşaretler: # diyez, b bemol, k koma bemol (bağlamada yarım bemol perdesi, ör. Sik4 = Si koma bemol), + koma diyez (ör. Fa+5).\n  Oktav HER notada yazılır. Sol anahtarlı bağlama notasında ikinci aralıktaki nota La4'tür (alt telin boşu), birinci çizgi Mi4, beşinci çizgi Fa5, üçüncü aralık Do5.\n  Süre dörtlük nota cinsindendir: dörtlük 1, sekizlik 1/2, onaltılık 1/4, noktalı dörtlük 3/2, ikilik 2, noktalı ikilik 3, birlik 4, sekizlik üçleme 1/3.\n- Bağ (aynı notanın uzatılması): ilk notanın sonuna ~ konur: Re5:1~ Re5:1/2\n- Es: -:1 (dörtlük es), -:1/2 (sekizlik es).\n- Ölçü çizgisi: her ölçünün sonuna | konur.\n- Söz: nota satırının hemen altına \">\" ile başlayan satıra, satırdaki her nota için bir hece yazılır (eslere hece verilmez, bağın devamına verilmez). Hecesi olmayan nota için _ yazılır. Ör: \"> Sa na bir _ gün ol sun\"\n- Parmak ve tezene (notada yazılıysa MUTLAKA aktar): sürenin ardından @ + parmak numarası + tezene yönü. d = ↓ (üstten alta), u = ↑ (alttan üste).\n  Parmak: 0 boş tel, 1 işaret, 2 orta, 3 yüzük, 4 serçe, 5 başparmak (üst teldeki nota). Ör: Fa5:1/2@4u  Sib4:1/2@5d  La4:1@0d\n  Yalnız tezene yazılıysa: Re5:1@d ; bağ varsa ~ en sona: Re5:1@2d~\n- Düzen ve akort notada yazılıysa başlık olarak ekle: \"Düzen: Kara\" (kara/bozuk düzen) ya da \"Düzen: Bağlama\"; \"Akort: Do-Fa-Sib\" (alt-orta-üst telin gerçek sesleri; yazı yine alt tel boşu = La4 olacak şekilde).\n- Tekrar işaretleri (|: :|) ve 1./2. dönüşler (volta) açılarak, çalınış sırasıyla yazılır.\n- İcra notu: satırın üstüne \"// ...\" (hangi tel, tezene, süsleme, çarpma).\nÇalgı: uzun sap bağlama (alt tel La, melodi çoğunlukla alt telde).";
+const $ = (s) => document.querySelector(s);
+const ls = { get(k, d) { try { const v = localStorage.getItem("hz:" + k); return v == null ? d : JSON.parse(v); } catch { return d; } }, set(k, v) { try { localStorage.setItem("hz:" + k, JSON.stringify(v)); } catch {} } };
+["duzen", "akort", "karar"].forEach((k) => { const v = ls.get(k); if (v) $("#" + k).value = v; $("#" + k).onchange = () => ls.set(k, $("#" + k).value); });
+
+let sample = null, busy = false;
+const STEPS = ["Nota okunuyor", "Ölçü ölçü kontrol", "Tempo", "Parmak ve tezene", "Son denetim"];
+function steps(i, err) {
+  $("#steps").innerHTML = STEPS.map((s, k) => `<li class="${k < i ? "done" : k === i ? (err ? "err" : "run") : ""}"><i>${k < i ? "✓" : k === i && err ? "!" : k + 1}</i><span>${s}</span></li>`).join("");
+}
+steps(-1);
+const status = (t, bad) => { $("#status").textContent = t; $("#status").className = "note" + (bad ? " err" : ""); };
+const live = (t) => { $("#live").textContent = t.slice(-600); $("#live").scrollTop = 1e9; };
+
+(async () => {
+  const c = window.claude;
+  sample = c && c.use ? await c.use("sample") : null;
+  if (!sample) status("Bu sayfa yapay zekâ için Claude içinde açılmalı (claude.ai bağlantısı).", true);
+})();
+
+function settingsText() {
+  return `Kullanıcının sazı: uzun sap bağlama, ${$("#duzen").value} düzen, akort cihazında alt tel / orta tel / üst tel = ${$("#akort").value}. Notayı ${$("#karar").value} kararlı yazar (alt telin boşu La4). Notada düzen/akort yoksa başlıklara "Düzen: ${$("#duzen").value}" ve "Akort: ${$("#akort").value}" yaz.`;
+}
+const SYS = "Sen uzun sap bağlama öğretmeni ve Türk halk müziği notası okumada uzman bir müzisyensin. Notayı ölçü ölçü, nota nota, eksiksiz ve kaynağa sadık kalarak uygulamanın biçimine geçirirsin. Asla nota uydurmazsın; okunamayan yeri // yorumu ile belirtirsin. Türkçe yazarsın.\n\n" + FORMAT_DOC;
+const block = (t) => { const m = t.match(/```baglama\s*\n([\s\S]*?)```/) || t.match(/```\w*\s*\n([\s\S]*?)```/); return m ? m[1].trim() : null; };
+const rest = (t) => t.replace(/```[\s\S]*?```/g, "").trim();
+
+/* hafif denetim: ölçü süreleri, anlaşılmayan parçalar */
+const TOK = /^(do|re|mi|fa|sol|la|si|[a-g])(#|♯|b|♭|k|\+)?(\d)?(?::(\d*\.?\d+(?:\/\d+)?))?(?:@([0-5])?([↓↑duDU])?)?(~)?$/i;
+const RST = /^(-|sus)(?::(\d*\.?\d+(?:\/\d+)?))?$/i;
+const dur = (s) => { if (!s) return 1; if (s.includes("/")) { const [a, b] = s.split("/").map(Number); return a / b; } return +s; };
+function check(text) {
+  const issues = []; let usul = 4, tempo = null, title = "", notes = 0, fing = 0, tez = 0, bar = 0, bars = 0, first = true;
+  const meta = {};
+  for (const raw of text.split(/\r?\n/)) {
+    const l = raw.trim(); if (!l || l.startsWith("//") || l.startsWith(">") || l.startsWith("#")) continue;
+    const h = l.match(/^([^:|]+?)\s*:\s*(.*)$/);
+    if (h && !TOK.test(l.split(/\s+/)[0]) && !RST.test(l.split(/\s+/)[0])) { meta[h[1].toLocaleLowerCase("tr")] = h[2]; const u = l.match(/^usul\s*:\s*(\d+)\s*\/\s*(\d+)/i); if (u) usul = u[1] * 4 / u[2]; continue; }
+    for (let t of l.split(/[\s,]+/)) {
+      if (!t) continue;
+      const end = t.endsWith("|"); t = t.replace(/\|/g, ""); let r;
+      if (t) {
+        if ((r = t.match(RST))) bar += dur(r[2]);
+        else if ((r = t.match(TOK))) { bar += dur(r[4]); notes++; if (r[5]) fing++; if (r[6]) tez++; }
+        else issues.push(`"${t}" anlaşılamadı`);
+      }
+      if (end) { bars++; if (Math.abs(bar - usul) > 0.01 && !(first && bar < usul)) issues.push(`${bars}. ölçü ${+bar.toFixed(3)} vuruş, usule göre ${usul} olmalı`); bar = 0; first = false; }
+    }
+  }
+  return { issues, notes, fing, tez, bars, meta };
+}
+
+async function ask(input, opts = {}) {
+  const r = await sample(input, { modelTier: "complex", cache: false, onText: (x) => live(x.text), ...opts });
+  if (r.truncated) throw new Error("Yanıt yarım kaldı; notayı sayfa sayfa yükle.");
+  return r.text;
+}
+
+async function run({ images = [], raw = "" }) {
+  if (!sample) { status("Yapay zekâ bu görünümde kullanılamıyor. Sayfayı claude.ai üzerinden aç.", true); return; }
+  if (busy) return; busy = true; $("#res").hidden = true;
+  let i = 0;
+  try {
+    const src = images.length ? `Ekteki nota görselini (${images.length} sayfa)` : "Aşağıdaki notayı";
+    steps(i = 0); status("Nota okunuyor… (1-3 dakika sürebilir)");
+    let t = await ask(`${SYS}\n\n${settingsText()}\n\n${src} uygulama biçimine çevir.
+ADIMLAR:
+1. Başlık, söz-müzik, kaynak kişi, derleyen, notaya alan bilgilerini oku.
+2. Usulü ve donanımı (anahtar yanındaki diyez/bemol/koma) oku; donanımı HER notaya açıkça uygula, geçici işaretleri ve natürelleri hesaba kat.
+3. Tempo işaretini oku (♩=, ♪=N ise ♩=N/2). Yoksa Tempo satırını yazma.
+4. Notaları ölçü ölçü oku: perde (çizgi/aralık konumunu dikkatle say), oktav, süre, nokta, üçleme, bağ, es.
+5. Notada parmak numarası ve tezene okları varsa HER notaya @parmak+yön olarak aktar.
+6. Tekrarları ve 1./2. dönüşleri çalınış sırasına göre aç.
+7. Sözleri hecelere ayırıp > satırıyla hizala.
+8. Bölümlere (##) ve 1-2 ölçülük satırlara böl. Her ölçünün sonuna | koy.
+Yanıtta tek bir \`\`\`baglama kod bloğu ver, ardından en fazla 4 cümleyle emin olamadığın yerleri yaz.${raw ? "\n\nNOTA:\n" + raw : ""}`, { images });
+    let out = block(t); if (!out) throw new Error("Yanıtta nota bloğu çıkmadı.");
+    let remarks = [rest(t)];
+
+    steps(i = 1); status("İkinci tur: okunan nota kaynakla ölçü ölçü karşılaştırılıyor…");
+    let c = check(out);
+    t = await ask(`${SYS}\n\n${settingsText()}\n\n${images.length ? "Ekteki görselden" : "Aşağıdaki kaynaktan"} çıkarılmış nota metni var. Kaynakla ÖLÇÜ ÖLÇÜ karşılaştır: perdeler, oktavlar, işaretler (donanım dahil), süreler, bağlar, esler, parmak ve tezene işaretleri, tekrarların açılışı ve söz hizası. Hataları düzelt.${c.issues.length ? "\nOtomatik denetimin bulduğu sorunlar:\n- " + c.issues.slice(0, 25).join("\n- ") : ""}
+Düzeltilmiş TAM metni tek bir \`\`\`baglama bloğunda ver, ardından neyi düzelttiğini kısaca maddele (yoksa "Değişiklik yok").${raw ? "\n\nKAYNAK:\n" + raw : ""}\n\n\`\`\`baglama\n${out}\n\`\`\``, { images });
+    const fixed = block(t); if (fixed && check(fixed).notes >= c.notes * 0.6) { out = fixed; remarks.push("Kontrol: " + rest(t)); }
+
+    steps(i = 2); c = check(out);
+    if (!/^\s*tempo\s*:/im.test(out)) {
+      status("Notada tempo yok; parçanın bilinen icraları ve usulüne göre doğru tempo belirleniyor…");
+      const j = await sample.json(`Uzun sap bağlama için bir türkünün doğru icra temposunu belirle. Bilinen icralarını (kaynak kişi, TRT kayıtları, usta icracılar) ve usulünü düşün. Uydurma kaynak gösterme; emin değilsen güveni düşük yaz.
+Parça: ${c.meta["başlık"] || c.meta["baslik"] || "?"} / ${c.meta["söz-müzik"] || c.meta["sanatçı"] || c.meta["kaynak"] || ""}. Usul: ${c.meta["usul"] || "?"}.
+Sadece JSON ver: {"bpm": dörtlük nota için sayı, "usul": "n/d", "guven": "yüksek|orta|düşük", "gerekce": "kısa açıklama"}`, { modelTier: "complex", cache: false });
+      if (j && j.bpm > 20 && j.bpm < 300) {
+        out = out.replace(/^(\s*usul\s*:.*)$/im, `$1\nTempo: ${Math.round(j.bpm)}\nTempoKaynak: Yapay zekâ tahmini (güven: ${j.guven || "?"}): ${String(j.gerekce || "").replace(/\n/g, " ")}`);
+        if (!/^\s*tempo\s*:/im.test(out)) out = `Tempo: ${Math.round(j.bpm)}\nTempoKaynak: Yapay zekâ tahmini (güven: ${j.guven || "?"})\n` + out;
+      }
+    }
+
+    steps(i = 3); c = check(out);
+    if (c.notes && (c.fing < c.notes * 0.8 || c.tez < c.notes * 0.8)) {
+      status("Parmak ve tezene ekleniyor (notada yazılı olanlara dokunulmaz)…");
+      t = await ask(`${SYS}\n\n${settingsText()}\n\nAşağıdaki metinde parmak/tezene işareti (@...) eksik olan notalara uzun sap bağlama için doğru icrayı ekle:
+- Parmak: 0 boş tel, 1 işaret, 2 orta, 3 yüzük, 4 serçe, 5 başparmak (üst teldeki nota). Pozisyona göre parmak seç; aynı pozisyonda kal, gereksiz kaydırma yapma.
+- Tezene: d (↓) vuruş başında ve güçlü zamanlarda, u (↑) ara zamanlarda; sekizliklerde d-u sırası, uzun notalarda d.
+- Zaten @ yazılı notaları DEĞİŞTİRME. Perde, süre, söz, başlık ve satırları aynen koru.
+TAM metni tek bir \`\`\`baglama bloğunda ver.\n\n\`\`\`baglama\n${out}\n\`\`\``);
+      const f2 = block(t); if (f2 && Math.abs(check(f2).notes - c.notes) <= Math.max(2, c.notes * 0.02)) out = f2;
+    }
+
+    steps(i = 4); c = check(out);
+    if (!/^\s*düzen\s*:/im.test(out)) out = `Düzen: ${$("#duzen").value}\n` + out;
+    if (!/^\s*akort\s*:/im.test(out)) out = `Akort: ${$("#akort").value}\n` + out;
+    show(out, c, remarks.filter(Boolean).join("\n\n"));
+    steps(5); status("Hazır. Uygulamada açıp doğru icrayı dinleyebilirsin.");
+  } catch (e) {
+    steps(i, true);
+    status(e && e.code === "rate_limited" ? "Yapay zekâ şu an yoğun; birkaç dakika sonra tekrar dene." : e && e.code === "not_granted" ? "Yapay zekâ izni verilmedi." : "Hazırlanamadı: " + (e && e.message || e), true);
+  } finally { busy = false; }
+}
+
+async function pack(text) {
+  const bytes = new TextEncoder().encode(text);
+  try {
+    const cs = new Blob([bytes]).stream().pipeThrough(new CompressionStream("deflate-raw"));
+    const buf = new Uint8Array(await new Response(cs).arrayBuffer());
+    return "z" + b64(buf);
+  } catch { return "p" + b64(bytes); }
+}
+const b64 = (u) => { let s = ""; for (let k = 0; k < u.length; k += 8192) s += String.fromCharCode(...u.subarray(k, k + 8192)); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
+
+async function show(out, c, remarks) {
+  $("#out").value = out;
+  const m = (k) => (out.match(new RegExp("^\\s*" + k + "\\s*:\\s*(.+)$", "im")) || [])[1];
+  const chips = [m("Başlık") && "♪ " + m("Başlık"), m("Tempo") && "♩ = " + m("Tempo"), m("Usul"), m("Düzen") && m("Düzen") + " düzen", m("Akort") && m("Akort") + " akort", c.notes + " nota", c.bars + " ölçü", c.issues.length ? c.issues.length + " ölçü uyarısı" : "Ölçüler tutarlı"].filter(Boolean);
+  $("#chips").innerHTML = chips.map((x) => `<span>${x.replace(/[&<>"']/g, (ch) => "&#" + ch.charCodeAt(0) + ";")}</span>`).join("");
+  $("#remarks").textContent = (c.issues.length ? "Uyarılar: " + c.issues.slice(0, 8).join("; ") + "\n\n" : "") + (remarks || "");
+  await relink();
+  $("#res").hidden = false; $("#res").scrollIntoView({ behavior: "smooth" });
+}
+async function relink() { $("#open").href = APP + "#ekle=" + await pack($("#out").value); }
+$("#out").addEventListener("input", () => { clearTimeout(relink.t); relink.t = setTimeout(relink, 400); });
+$("#copy").onclick = async () => { try { await navigator.clipboard.writeText($("#out").value); $("#copied").textContent = "Kopyalandı."; } catch { $("#out").select(); $("#copied").textContent = "Seçildi; Ctrl+C ile kopyala."; } };
+
+async function toJpeg(file, max = 2200) {
+  const bmp = await createImageBitmap(file);
+  const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+  const cv = document.createElement("canvas"); cv.width = Math.round(bmp.width * k); cv.height = Math.round(bmp.height * k);
+  const x = cv.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, cv.width, cv.height); x.drawImage(bmp, 0, 0, cv.width, cv.height);
+  return new Promise((res) => cv.toBlob(res, "image/jpeg", 0.9));
+}
+async function onFiles(files) {
+  files = [...files].filter((f) => f.type.startsWith("image/")); if (!files.length) return;
+  if (sample) { try { const lim = await sample.limits(); if (!lim.images) { status("Bu görünümde yapay zekâya görsel gönderilemiyor.", true); return; } } catch {} }
+  const imgs = await Promise.all(files.map((f) => toJpeg(f)));
+  $("#thumbs").innerHTML = ""; imgs.forEach((b) => { const i = new Image(); i.alt = "Yüklenen nota"; i.src = URL.createObjectURL(b); $("#thumbs").append(i); });
+  run({ images: imgs });
+}
+$("#file").onchange = (e) => onFiles(e.target.files);
+const dz = $("#drop");
+dz.addEventListener("dragover", (e) => { e.preventDefault(); dz.classList.add("on"); });
+dz.addEventListener("dragleave", () => dz.classList.remove("on"));
+dz.addEventListener("drop", (e) => { e.preventDefault(); dz.classList.remove("on"); onFiles(e.dataTransfer.files); });
+$("#go-text").onclick = () => { const r = $("#raw").value.trim(); if (r) run({ raw: r }); };
+}
+</script>
+</body>
+</html>
