@@ -2,7 +2,7 @@ name: Geçici tanı
 on:
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   tani:
     runs-on: ubuntu-latest
@@ -14,8 +14,12 @@ jobs:
           python-version: "3.12"
       - run: pip install -r requirements.txt
       - run: python scripts/tani.py
-      - uses: actions/upload-artifact@v4
-        with:
-          name: tani
-          path: tani_out/
-          retention-days: 1
+      - name: Çıktıyı geçici dala koy
+        run: |
+          cd tani_out && gzip -9 *.html && cd ..
+          git config user.name radar-bot && git config user.email radar-bot@users.noreply.github.com
+          git checkout --orphan tani-out
+          git rm -rq --cached .
+          git add tani_out
+          git commit -qm "tani"
+          git push -f origin tani-out
