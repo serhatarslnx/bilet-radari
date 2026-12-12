@@ -109,6 +109,15 @@
               "ESB"
             ],
             "rail": "Ankara"
+          },
+          {
+            "id": "SAW",
+            "label": "İstanbul – SAW",
+            "country": "TR",
+            "airports": [
+              "SAW"
+            ],
+            "rail": "İstanbul"
           }
         ],
         "modes": [
