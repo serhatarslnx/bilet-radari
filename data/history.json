@@ -10,5 +10,17 @@
   "all_time_low": 7985.0,
   "last_price": 7985.0,
   "last_notified_price": 7985.0
+ },
+ "prag-8l3q": {
+  "fingerprint": "84a52fc1ecfa",
+  "points": [
+   {
+    "t": "2026-12-12",
+    "p": 13326.0
+   }
+  ],
+  "all_time_low": 13326.0,
+  "last_price": 13326.0,
+  "last_notified_price": 13326.0
  }
 }
