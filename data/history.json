@@ -46,5 +46,17 @@
   "all_time_low": 19340.0,
   "last_price": 19999.34,
   "last_notified_price": 19340.0
+ },
+ "avrupa-t2qp": {
+  "fingerprint": "d71a4d78b149",
+  "points": [
+   {
+    "t": "2026-12-12",
+    "p": 13129.0
+   }
+  ],
+  "all_time_low": 13129.0,
+  "last_price": 13129.0,
+  "last_notified_price": 13129.0
  }
 }
