@@ -48,8 +48,13 @@ DEFAULTS = {
     "max_eur_ext": 200,    # yeterli otel çıkmazsa genişletilen sınır
     "refresh_hours": 24,   # aynı şehir/tarih için yeniden arama aralığı
     "max_details": 34,     # şehir başına açılacak en fazla otel sayfası
-    "max_searches_per_run": 6,  # bir çalışmada aranacak en fazla şehir/tarih
+    "max_searches_per_run": 3,  # bir çalışmada aranacak en fazla şehir/tarih (Google sınırına takılmamak için)
+    "pool_target": 60,     # bu kadar aday toplanınca yeni liste aramasına gerek yok
 }
+
+
+class RateLimited(Exception):
+    """Google kısa süreliğine istekleri sınırladı (HTTP 429)."""
 
 # Google'ın yorum konusu adları → Türkçe
 TOPICS_TR = {
@@ -409,6 +414,7 @@ class HotelSearch:
         self.gl = (settings.get("hotel_country") or "tr").lower()
         self._client = None
         self.requests = 0
+        self.limited = 0  # bu çalışmada alınan 429 sayısı
 
     def client(self):
         if self._client is None:
@@ -427,7 +433,17 @@ class HotelSearch:
                 text = r.text or ""
                 if r.status_code == 200 and want in text:
                     return text
+                if r.status_code == 429 or "/sorry/" in str(r.url):
+                    self.limited += 1
+                    log.warning("otel: Google istekleri sınırladı (429), %s. kez", self.limited)
+                    if self.limited >= 4:
+                        raise RateLimited("Google otel aramasını geçici olarak sınırladı")
+                    self._client = None
+                    time.sleep(random.uniform(20, 40))
+                    continue
                 log.warning("otel: beklenen içerik gelmedi (HTTP %s, %s)", r.status_code, str(r.url)[:120])
+            except RateLimited:
+                raise
             except Exception as e:  # noqa: BLE001
                 log.warning("otel: istek hatası: %s", e)
             self._client = None
@@ -453,6 +469,8 @@ class HotelSearch:
                 place = place or pl
                 for h in found:
                     pool.setdefault(h["token"], h)
+                if len(pool) >= int(self.cfg["pool_target"]):
+                    break
             if pool:
                 break
         if not pool:

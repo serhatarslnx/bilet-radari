@@ -94,7 +94,7 @@ Her seyahatin en uygun seçeneğindeki duraklar için, o seçeneğin varış ve 
 - Metro ya da tren istasyonuna 10 dakika yürüme mesafesindeki oteller öncelikli seçilir ve "istasyona yakın" diye işaretlenir. Havalimanından toplu taşıma ve taksi süreleri de yazılır.
 - Yorum özeti, Google'ın yorum konusu istatistiklerinden (kahvaltı, konum, temizlik, uyku…) çıkarılır; öne çıkan birkaç misafir yorumu da eklenir.
 
-Oteller günde bir yenilenir ve `data/hotels.json` dosyasında durur. En iyi seçeneğin tarihleri değişirse yeni tarihler için arama bir sonraki çalışmada yapılır. Bir şehir için arama 1–2 dakika sürer; bir çalışmada en fazla 6 şehir/tarih aranır. Sınırlar Ayarlar sayfasından değiştirilebilir, seyahat düzenleyicisinden de seyahat başına kapatılabilir. Bu da resmi olmayan bir yöntemdir; Google sayfa yapısını değiştirirse otel listesi gelmez ama uçuş ve tren taraması etkilenmez.
+Oteller günde bir yenilenir ve `data/hotels.json` dosyasında durur. En iyi seçeneğin tarihleri değişirse yeni tarihler için arama bir sonraki çalışmada yapılır. Bir şehir için arama 1–2 dakika sürer; bir çalışmada en fazla 3 şehir/tarih aranır (Google çok sık istekte geçici sınır koyuyor). Sınırlar Ayarlar sayfasından değiştirilebilir, seyahat düzenleyicisinden de seyahat başına kapatılabilir. Bu da resmi olmayan bir yöntemdir; Google sayfa yapısını değiştirirse otel listesi gelmez ama uçuş ve tren taraması etkilenmez.
 
 ## Gizli depo kullanmak istersen
 

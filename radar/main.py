@@ -235,9 +235,14 @@ def hotel_stage(trips: list[Trip], out_trips: list[dict], cache: dict, settings:
         for s in t["hotel_stays"]:
             needed.setdefault(s["key"], s)
 
+    def priority(key):  # önce hiç aranmamışlar, sonra hatalılar, en son eskiyenler
+        e = stays.get(key)
+        return 0 if not e else 1 if e.get("status") == "error" else 2
+
     searcher = None
     done = 0
-    for key, s in needed.items():
+    for key in sorted(needed, key=priority):
+        s = needed[key]
         entry = stays.get(key)
         age_h = None
         if entry and entry.get("searched_at"):
@@ -260,6 +265,9 @@ def hotel_stage(trips: list[Trip], out_trips: list[dict], cache: dict, settings:
             else:
                 searcher = searcher or hotel_mod.HotelSearch(settings)
                 res = searcher.search(s["city"], cin, cout, s["adults"], alt_names=(s["label"],))
+        except hotel_mod.RateLimited:
+            notes.add("Google otel aramasını geçici olarak sınırladı; kalan duraklar sonraki çalışmada aranacak")
+            break
         except Exception as e:  # noqa: BLE001 – otel hatası uçuş sonuçlarını etkilemesin
             log.warning("otel araması başarısız: %s", e)
             res = {"status": "error", "message": f"Otel araması başarısız: {str(e)[:160]}", "hotels": []}
