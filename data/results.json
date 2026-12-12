@@ -1,20 +1,14 @@
 {
- "generated_at": "2026-12-12T11:00:58+03:00",
+ "generated_at": "2026-12-12T11:03:11+03:00",
  "currency": "TRY",
  "mock": false,
  "requests": {
-  "google": 22
+  "google": 23
  },
- "requests_total": 27,
+ "requests_total": 33,
  "fx_source": "yok",
  "notification_channels": [],
- "notifications": [
-  {
-   "trip_id": "budapeste-mart",
-   "reason": "İlk tarama sonucu hazır.",
-   "channels": []
-  }
- ],
+ "notifications": [],
  "notes": [
   "TCDD treni atlandı: TCDD_TOKEN tanımlı değil"
  ],
@@ -22,8 +16,8 @@
   {
    "trip_id": "budapeste-mart",
    "provider": "google",
-   "route": "Budapeşte → İstanbul",
-   "date": "2027-03-09",
+   "route": "Ankara → Budapeşte",
+   "date": "2027-03-04",
    "error": "Google Flights yanıtı okunamadı: AttributeError: 'NoneType' object has no attribute 'text'"
   },
   {
@@ -37,21 +31,14 @@
    "trip_id": "budapeste-mart",
    "provider": "google",
    "route": "Budapeşte → İstanbul",
-   "date": "2027-03-10",
-   "error": "Google Flights yanıtı okunamadı: AttributeError: 'NoneType' object has no attribute 'text'"
-  },
-  {
-   "trip_id": "budapeste-mart",
-   "provider": "google",
-   "route": "Budapeşte → İstanbul",
-   "date": "2027-03-08",
+   "date": "2027-03-11",
    "error": "Google Flights yanıtı okunamadı: AttributeError: 'NoneType' object has no attribute 'text'"
   },
   {
    "trip_id": "budapeste-mart",
    "provider": "google",
    "route": "Ankara → Budapeşte",
-   "date": "2027-03-09",
+   "date": "2027-03-02",
    "error": "Google Flights yanıtı okunamadı: AttributeError: 'NoneType' object has no attribute 'text'"
   }
  ],
@@ -71,7 +58,7 @@
    },
    "base_total_days": 6,
    "fingerprint": "e39906cf5657",
-   "searched_at": "2026-12-12T11:00:58+03:00",
+   "searched_at": "2026-12-12T11:03:11+03:00",
    "candidate_count": 24,
    "query_count": 18,
    "groups": [
@@ -84,8 +71,8 @@
      "count": 3,
      "options": [
       {
-       "start": "2027-03-04",
-       "end": "2027-03-09",
+       "start": "2027-03-05",
+       "end": "2027-03-10",
        "total_days": 6,
        "stays": [
         6
@@ -96,7 +83,7 @@
         "Budapeşte",
         "İstanbul"
        ],
-       "total": 7985.0,
+       "total": 13798.0,
        "bags_included": true,
        "legs": [
         {
@@ -104,17 +91,17 @@
          "mode": "flight",
          "origin": "ESB",
          "destination": "BUD",
-         "date": "2027-03-04",
-         "price": 4395.0,
+         "date": "2027-03-05",
+         "price": 9625.0,
          "currency": "TRY",
-         "carrier": "AJet",
-         "depart": "09:55",
-         "arrive": "13:35",
-         "arrive_day_offset": 0,
+         "carrier": "Pegasus",
+         "depart": "21:05",
+         "arrive": "09:25",
+         "arrive_day_offset": 1,
          "stops": 1,
-         "duration_min": 340,
+         "duration_min": 860,
          "bags_included": true,
-         "link": "https://www.google.com/travel/flights/search?tfs=GhwSCjIwMjctMDMtMDQoAWoFEgNFU0JyBRIDQlVEQgEBSAFqBBAAGAGYAQI%3D&hl=tr&curr=TRY",
+         "link": "https://www.google.com/travel/flights/search?tfs=GhwSCjIwMjctMDMtMDUoAWoFEgNFU0JyBRIDQlVEQgEBSAFqBBAAGAGYAQI%3D&hl=tr&curr=TRY",
          "note": "Google tahmini valiz ücreti dahil",
          "from_label": "Ankara",
          "to_label": "Budapeşte"
@@ -124,8 +111,8 @@
          "mode": "flight",
          "origin": "BUD",
          "destination": "SAW",
-         "date": "2027-03-09",
-         "price": 3590.0,
+         "date": "2027-03-10",
+         "price": 4173.0,
          "currency": "TRY",
          "carrier": "Pegasus",
          "depart": "15:10",
@@ -134,7 +121,7 @@
          "stops": 0,
          "duration_min": 125,
          "bags_included": true,
-         "link": "https://www.google.com/travel/flights/search?tfs=GhwSCjIwMjctMDMtMDkoAWoFEgNCVURyBRIDU0FXQgEBSAFqBBAAGAGYAQI%3D&hl=tr&curr=TRY",
+         "link": "https://www.google.com/travel/flights/search?tfs=GhwSCjIwMjctMDMtMTAoAWoFEgNCVURyBRIDU0FXQgEBSAFqBBAAGAGYAQI%3D&hl=tr&curr=TRY",
          "note": "Google tahmini valiz ücreti dahil",
          "from_label": "Budapeşte",
          "to_label": "İstanbul"
@@ -265,66 +252,8 @@
      "total_days": 5,
      "flex": false,
      "is_base": false,
-     "count": 3,
+     "count": 4,
      "options": [
-      {
-       "start": "2027-03-04",
-       "end": "2027-03-08",
-       "total_days": 5,
-       "stays": [
-        5
-       ],
-       "flex": false,
-       "places": [
-        "Ankara",
-        "Budapeşte",
-        "İstanbul"
-       ],
-       "total": 8041.0,
-       "bags_included": true,
-       "legs": [
-        {
-         "provider": "google",
-         "mode": "flight",
-         "origin": "ESB",
-         "destination": "BUD",
-         "date": "2027-03-04",
-         "price": 4395.0,
-         "currency": "TRY",
-         "carrier": "AJet",
-         "depart": "09:55",
-         "arrive": "13:35",
-         "arrive_day_offset": 0,
-         "stops": 1,
-         "duration_min": 340,
-         "bags_included": true,
-         "link": "https://www.google.com/travel/flights/search?tfs=GhwSCjIwMjctMDMtMDQoAWoFEgNFU0JyBRIDQlVEQgEBSAFqBBAAGAGYAQI%3D&hl=tr&curr=TRY",
-         "note": "Google tahmini valiz ücreti dahil",
-         "from_label": "Ankara",
-         "to_label": "Budapeşte"
-        },
-        {
-         "provider": "google",
-         "mode": "flight",
-         "origin": "BUD",
-         "destination": "SAW",
-         "date": "2027-03-08",
-         "price": 3646.0,
-         "currency": "TRY",
-         "carrier": "Pegasus",
-         "depart": "15:10",
-         "arrive": "19:15",
-         "arrive_day_offset": 0,
-         "stops": 0,
-         "duration_min": 125,
-         "bags_included": true,
-         "link": "https://www.google.com/travel/flights/search?tfs=GhwSCjIwMjctMDMtMDgoAWoFEgNCVURyBRIDU0FXQgEBSAFqBBAAGAGYAQI%3D&hl=tr&curr=TRY",
-         "note": "Google tahmini valiz ücreti dahil",
-         "from_label": "Budapeşte",
-         "to_label": "İstanbul"
-        }
-       ]
-      },
       {
        "start": "2027-03-05",
        "end": "2027-03-09",
@@ -384,6 +313,64 @@
        ]
       },
       {
+       "start": "2027-03-06",
+       "end": "2027-03-10",
+       "total_days": 5,
+       "stays": [
+        5
+       ],
+       "flex": false,
+       "places": [
+        "Ankara",
+        "Budapeşte",
+        "İstanbul"
+       ],
+       "total": 13729.0,
+       "bags_included": true,
+       "legs": [
+        {
+         "provider": "google",
+         "mode": "flight",
+         "origin": "ESB",
+         "destination": "BUD",
+         "date": "2027-03-06",
+         "price": 9556.0,
+         "currency": "TRY",
+         "carrier": "AJet",
+         "depart": "20:45",
+         "arrive": "13:35",
+         "arrive_day_offset": 1,
+         "stops": 1,
+         "duration_min": 1130,
+         "bags_included": true,
+         "link": "https://www.google.com/travel/flights/search?tfs=GhwSCjIwMjctMDMtMDYoAWoFEgNFU0JyBRIDQlVEQgEBSAFqBBAAGAGYAQI%3D&hl=tr&curr=TRY",
+         "note": "Google tahmini valiz ücreti dahil",
+         "from_label": "Ankara",
+         "to_label": "Budapeşte"
+        },
+        {
+         "provider": "google",
+         "mode": "flight",
+         "origin": "BUD",
+         "destination": "SAW",
+         "date": "2027-03-10",
+         "price": 4173.0,
+         "currency": "TRY",
+         "carrier": "Pegasus",
+         "depart": "15:10",
+         "arrive": "19:15",
+         "arrive_day_offset": 0,
+         "stops": 0,
+         "duration_min": 125,
+         "bags_included": true,
+         "link": "https://www.google.com/travel/flights/search?tfs=GhwSCjIwMjctMDMtMTAoAWoFEgNCVURyBRIDU0FXQgEBSAFqBBAAGAGYAQI%3D&hl=tr&curr=TRY",
+         "note": "Google tahmini valiz ücreti dahil",
+         "from_label": "Budapeşte",
+         "to_label": "İstanbul"
+        }
+       ]
+      },
+      {
        "start": "2027-03-07",
        "end": "2027-03-11",
        "total_days": 5,
@@ -435,6 +422,64 @@
          "duration_min": 690,
          "bags_included": true,
          "link": "https://www.google.com/travel/flights/search?tfs=GhwSCjIwMjctMDMtMTEoAWoFEgNCVURyBRIDSVNUQgEBSAFqBBAAGAGYAQI%3D&hl=tr&curr=TRY",
+         "note": "Google tahmini valiz ücreti dahil",
+         "from_label": "Budapeşte",
+         "to_label": "İstanbul"
+        }
+       ]
+      },
+      {
+       "start": "2027-03-08",
+       "end": "2027-03-12",
+       "total_days": 5,
+       "stays": [
+        5
+       ],
+       "flex": false,
+       "places": [
+        "Ankara",
+        "Budapeşte",
+        "İstanbul"
+       ],
+       "total": 17857.0,
+       "bags_included": true,
+       "legs": [
+        {
+         "provider": "google",
+         "mode": "flight",
+         "origin": "ESB",
+         "destination": "BUD",
+         "date": "2027-03-08",
+         "price": 11983.0,
+         "currency": "TRY",
+         "carrier": "Turkish Airlines",
+         "depart": "23:55",
+         "arrive": "13:00",
+         "arrive_day_offset": 1,
+         "stops": 1,
+         "duration_min": 905,
+         "bags_included": true,
+         "link": "https://www.google.com/travel/flights/search?tfs=GhwSCjIwMjctMDMtMDgoAWoFEgNFU0JyBRIDQlVEQgEBSAFqBBAAGAGYAQI%3D&hl=tr&curr=TRY",
+         "note": "Google tahmini valiz ücreti dahil",
+         "from_label": "Ankara",
+         "to_label": "Budapeşte"
+        },
+        {
+         "provider": "google",
+         "mode": "flight",
+         "origin": "BUD",
+         "destination": "IST",
+         "date": "2027-03-12",
+         "price": 5874.0,
+         "currency": "TRY",
+         "carrier": "TAROM",
+         "depart": "18:20",
+         "arrive": "10:50",
+         "arrive_day_offset": 1,
+         "stops": 1,
+         "duration_min": 870,
+         "bags_included": true,
+         "link": "https://www.google.com/travel/flights/search?tfs=GhwSCjIwMjctMDMtMTIoAWoFEgNCVURyBRIDSVNUQgEBSAFqBBAAGAGYAQI%3D&hl=tr&curr=TRY",
          "note": "Google tahmini valiz ücreti dahil",
          "from_label": "Budapeşte",
          "to_label": "İstanbul"
@@ -575,11 +620,11 @@
      "total_days": 6,
      "flex": true,
      "is_base": true,
-     "count": 1,
+     "count": 3,
      "options": [
       {
-       "start": "2027-03-02",
-       "end": "2027-03-07",
+       "start": "2027-03-03",
+       "end": "2027-03-08",
        "total_days": 6,
        "stays": [
         6
@@ -590,7 +635,7 @@
         "Budapeşte",
         "İstanbul"
        ],
-       "total": 8482.0,
+       "total": 14045.0,
        "bags_included": true,
        "legs": [
         {
@@ -598,8 +643,66 @@
          "mode": "flight",
          "origin": "ESB",
          "destination": "BUD",
-         "date": "2027-03-02",
-         "price": 4893.0,
+         "date": "2027-03-03",
+         "price": 10399.0,
+         "currency": "TRY",
+         "carrier": "Turkish Airlines",
+         "depart": "03:55",
+         "arrive": "08:15",
+         "arrive_day_offset": 0,
+         "stops": 1,
+         "duration_min": 380,
+         "bags_included": true,
+         "link": "https://www.google.com/travel/flights/search?tfs=GhwSCjIwMjctMDMtMDMoAWoFEgNFU0JyBRIDQlVEQgEBSAFqBBAAGAGYAQI%3D&hl=tr&curr=TRY",
+         "note": "Google tahmini valiz ücreti dahil",
+         "from_label": "Ankara",
+         "to_label": "Budapeşte"
+        },
+        {
+         "provider": "google",
+         "mode": "flight",
+         "origin": "BUD",
+         "destination": "SAW",
+         "date": "2027-03-08",
+         "price": 3646.0,
+         "currency": "TRY",
+         "carrier": "Pegasus",
+         "depart": "15:10",
+         "arrive": "19:15",
+         "arrive_day_offset": 0,
+         "stops": 0,
+         "duration_min": 125,
+         "bags_included": true,
+         "link": "https://www.google.com/travel/flights/search?tfs=GhwSCjIwMjctMDMtMDgoAWoFEgNCVURyBRIDU0FXQgEBSAFqBBAAGAGYAQI%3D&hl=tr&curr=TRY",
+         "note": "Google tahmini valiz ücreti dahil",
+         "from_label": "Budapeşte",
+         "to_label": "İstanbul"
+        }
+       ]
+      },
+      {
+       "start": "2027-03-09",
+       "end": "2027-03-14",
+       "total_days": 6,
+       "stays": [
+        6
+       ],
+       "flex": true,
+       "places": [
+        "Ankara",
+        "Budapeşte",
+        "İstanbul"
+       ],
+       "total": 14951.0,
+       "bags_included": true,
+       "legs": [
+        {
+         "provider": "google",
+         "mode": "flight",
+         "origin": "ESB",
+         "destination": "BUD",
+         "date": "2027-03-09",
+         "price": 8083.0,
          "currency": "TRY",
          "carrier": "Pegasus",
          "depart": "10:50",
@@ -608,7 +711,133 @@
          "stops": 1,
          "duration_min": 325,
          "bags_included": true,
-         "link": "https://www.google.com/travel/flights/search?tfs=GhwSCjIwMjctMDMtMDIoAWoFEgNFU0JyBRIDQlVEQgEBSAFqBBAAGAGYAQI%3D&hl=tr&curr=TRY",
+         "link": "https://www.google.com/travel/flights/search?tfs=GhwSCjIwMjctMDMtMDkoAWoFEgNFU0JyBRIDQlVEQgEBSAFqBBAAGAGYAQI%3D&hl=tr&curr=TRY",
+         "note": "Google tahmini valiz ücreti dahil",
+         "from_label": "Ankara",
+         "to_label": "Budapeşte"
+        },
+        {
+         "provider": "google",
+         "mode": "flight",
+         "origin": "BUD",
+         "destination": "IST",
+         "date": "2027-03-14",
+         "price": 6868.0,
+         "currency": "TRY",
+         "carrier": "TAROM",
+         "depart": "18:20",
+         "arrive": "10:50",
+         "arrive_day_offset": 1,
+         "stops": 1,
+         "duration_min": 870,
+         "bags_included": true,
+         "link": "https://www.google.com/travel/flights/search?tfs=GhwSCjIwMjctMDMtMTQoAWoFEgNCVURyBRIDSVNUQgEBSAFqBBAAGAGYAQI%3D&hl=tr&curr=TRY",
+         "note": "Google tahmini valiz ücreti dahil",
+         "from_label": "Budapeşte",
+         "to_label": "İstanbul"
+        }
+       ]
+      },
+      {
+       "start": "2027-03-08",
+       "end": "2027-03-13",
+       "total_days": 6,
+       "stays": [
+        6
+       ],
+       "flex": true,
+       "places": [
+        "Ankara",
+        "Budapeşte",
+        "İstanbul"
+       ],
+       "total": 18922.0,
+       "bags_included": true,
+       "legs": [
+        {
+         "provider": "google",
+         "mode": "flight",
+         "origin": "ESB",
+         "destination": "BUD",
+         "date": "2027-03-08",
+         "price": 11983.0,
+         "currency": "TRY",
+         "carrier": "Turkish Airlines",
+         "depart": "23:55",
+         "arrive": "13:00",
+         "arrive_day_offset": 1,
+         "stops": 1,
+         "duration_min": 905,
+         "bags_included": true,
+         "link": "https://www.google.com/travel/flights/search?tfs=GhwSCjIwMjctMDMtMDgoAWoFEgNFU0JyBRIDQlVEQgEBSAFqBBAAGAGYAQI%3D&hl=tr&curr=TRY",
+         "note": "Google tahmini valiz ücreti dahil",
+         "from_label": "Ankara",
+         "to_label": "Budapeşte"
+        },
+        {
+         "provider": "google",
+         "mode": "flight",
+         "origin": "BUD",
+         "destination": "IST",
+         "date": "2027-03-13",
+         "price": 6939.0,
+         "currency": "TRY",
+         "carrier": "LOT",
+         "depart": "18:00",
+         "arrive": "14:00",
+         "arrive_day_offset": 1,
+         "stops": 1,
+         "duration_min": 1080,
+         "bags_included": true,
+         "link": "https://www.google.com/travel/flights/search?tfs=GhwSCjIwMjctMDMtMTMoAWoFEgNCVURyBRIDSVNUQgEBSAFqBBAAGAGYAQI%3D&hl=tr&curr=TRY",
+         "note": "Google tahmini valiz ücreti dahil",
+         "from_label": "Budapeşte",
+         "to_label": "İstanbul"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "key": "5-flex",
+     "label": "5 gün, tarihler ±2 gün esnetilmiş",
+     "total_days": 5,
+     "flex": true,
+     "is_base": false,
+     "count": 3,
+     "options": [
+      {
+       "start": "2027-03-03",
+       "end": "2027-03-07",
+       "total_days": 5,
+       "stays": [
+        5
+       ],
+       "flex": true,
+       "places": [
+        "Ankara",
+        "Budapeşte",
+        "İstanbul"
+       ],
+       "total": 13988.0,
+       "bags_included": true,
+       "legs": [
+        {
+         "provider": "google",
+         "mode": "flight",
+         "origin": "ESB",
+         "destination": "BUD",
+         "date": "2027-03-03",
+         "price": 10399.0,
+         "currency": "TRY",
+         "carrier": "Turkish Airlines",
+         "depart": "03:55",
+         "arrive": "08:15",
+         "arrive_day_offset": 0,
+         "stops": 1,
+         "duration_min": 380,
+         "bags_included": true,
+         "link": "https://www.google.com/travel/flights/search?tfs=GhwSCjIwMjctMDMtMDMoAWoFEgNFU0JyBRIDQlVEQgEBSAFqBBAAGAGYAQI%3D&hl=tr&curr=TRY",
          "note": "Google tahmini valiz ücreti dahil",
          "from_label": "Ankara",
          "to_label": "Budapeşte"
@@ -634,17 +863,65 @@
          "to_label": "İstanbul"
         }
        ]
-      }
-     ]
-    },
-    {
-     "key": "5-flex",
-     "label": "5 gün, tarihler ±2 gün esnetilmiş",
-     "total_days": 5,
-     "flex": true,
-     "is_base": false,
-     "count": 1,
-     "options": [
+      },
+      {
+       "start": "2027-03-09",
+       "end": "2027-03-13",
+       "total_days": 5,
+       "stays": [
+        5
+       ],
+       "flex": true,
+       "places": [
+        "Ankara",
+        "Budapeşte",
+        "İstanbul"
+       ],
+       "total": 15022.0,
+       "bags_included": true,
+       "legs": [
+        {
+         "provider": "google",
+         "mode": "flight",
+         "origin": "ESB",
+         "destination": "BUD",
+         "date": "2027-03-09",
+         "price": 8083.0,
+         "currency": "TRY",
+         "carrier": "Pegasus",
+         "depart": "10:50",
+         "arrive": "14:15",
+         "arrive_day_offset": 0,
+         "stops": 1,
+         "duration_min": 325,
+         "bags_included": true,
+         "link": "https://www.google.com/travel/flights/search?tfs=GhwSCjIwMjctMDMtMDkoAWoFEgNFU0JyBRIDQlVEQgEBSAFqBBAAGAGYAQI%3D&hl=tr&curr=TRY",
+         "note": "Google tahmini valiz ücreti dahil",
+         "from_label": "Ankara",
+         "to_label": "Budapeşte"
+        },
+        {
+         "provider": "google",
+         "mode": "flight",
+         "origin": "BUD",
+         "destination": "IST",
+         "date": "2027-03-13",
+         "price": 6939.0,
+         "currency": "TRY",
+         "carrier": "LOT",
+         "depart": "18:00",
+         "arrive": "14:00",
+         "arrive_day_offset": 1,
+         "stops": 1,
+         "duration_min": 1080,
+         "bags_included": true,
+         "link": "https://www.google.com/travel/flights/search?tfs=GhwSCjIwMjctMDMtMTMoAWoFEgNCVURyBRIDSVNUQgEBSAFqBBAAGAGYAQI%3D&hl=tr&curr=TRY",
+         "note": "Google tahmini valiz ücreti dahil",
+         "from_label": "Budapeşte",
+         "to_label": "İstanbul"
+        }
+       ]
+      },
       {
        "start": "2027-03-10",
        "end": "2027-03-14",
@@ -711,11 +988,11 @@
      "total_days": 7,
      "flex": true,
      "is_base": false,
-     "count": 2,
+     "count": 3,
      "options": [
       {
-       "start": "2027-03-02",
-       "end": "2027-03-08",
+       "start": "2027-03-03",
+       "end": "2027-03-09",
        "total_days": 7,
        "stays": [
         7
@@ -726,7 +1003,7 @@
         "Budapeşte",
         "İstanbul"
        ],
-       "total": 8539.0,
+       "total": 13989.0,
        "bags_included": true,
        "legs": [
         {
@@ -734,17 +1011,17 @@
          "mode": "flight",
          "origin": "ESB",
          "destination": "BUD",
-         "date": "2027-03-02",
-         "price": 4893.0,
+         "date": "2027-03-03",
+         "price": 10399.0,
          "currency": "TRY",
-         "carrier": "Pegasus",
-         "depart": "10:50",
-         "arrive": "14:15",
+         "carrier": "Turkish Airlines",
+         "depart": "03:55",
+         "arrive": "08:15",
          "arrive_day_offset": 0,
          "stops": 1,
-         "duration_min": 325,
+         "duration_min": 380,
          "bags_included": true,
-         "link": "https://www.google.com/travel/flights/search?tfs=GhwSCjIwMjctMDMtMDIoAWoFEgNFU0JyBRIDQlVEQgEBSAFqBBAAGAGYAQI%3D&hl=tr&curr=TRY",
+         "link": "https://www.google.com/travel/flights/search?tfs=GhwSCjIwMjctMDMtMDMoAWoFEgNFU0JyBRIDQlVEQgEBSAFqBBAAGAGYAQI%3D&hl=tr&curr=TRY",
          "note": "Google tahmini valiz ücreti dahil",
          "from_label": "Ankara",
          "to_label": "Budapeşte"
@@ -754,8 +1031,8 @@
          "mode": "flight",
          "origin": "BUD",
          "destination": "SAW",
-         "date": "2027-03-08",
-         "price": 3646.0,
+         "date": "2027-03-09",
+         "price": 3590.0,
          "currency": "TRY",
          "carrier": "Pegasus",
          "depart": "15:10",
@@ -764,7 +1041,65 @@
          "stops": 0,
          "duration_min": 125,
          "bags_included": true,
-         "link": "https://www.google.com/travel/flights/search?tfs=GhwSCjIwMjctMDMtMDgoAWoFEgNCVURyBRIDU0FXQgEBSAFqBBAAGAGYAQI%3D&hl=tr&curr=TRY",
+         "link": "https://www.google.com/travel/flights/search?tfs=GhwSCjIwMjctMDMtMDkoAWoFEgNCVURyBRIDU0FXQgEBSAFqBBAAGAGYAQI%3D&hl=tr&curr=TRY",
+         "note": "Google tahmini valiz ücreti dahil",
+         "from_label": "Budapeşte",
+         "to_label": "İstanbul"
+        }
+       ]
+      },
+      {
+       "start": "2027-03-08",
+       "end": "2027-03-14",
+       "total_days": 7,
+       "stays": [
+        7
+       ],
+       "flex": true,
+       "places": [
+        "Ankara",
+        "Budapeşte",
+        "İstanbul"
+       ],
+       "total": 18851.0,
+       "bags_included": true,
+       "legs": [
+        {
+         "provider": "google",
+         "mode": "flight",
+         "origin": "ESB",
+         "destination": "BUD",
+         "date": "2027-03-08",
+         "price": 11983.0,
+         "currency": "TRY",
+         "carrier": "Turkish Airlines",
+         "depart": "23:55",
+         "arrive": "13:00",
+         "arrive_day_offset": 1,
+         "stops": 1,
+         "duration_min": 905,
+         "bags_included": true,
+         "link": "https://www.google.com/travel/flights/search?tfs=GhwSCjIwMjctMDMtMDgoAWoFEgNFU0JyBRIDQlVEQgEBSAFqBBAAGAGYAQI%3D&hl=tr&curr=TRY",
+         "note": "Google tahmini valiz ücreti dahil",
+         "from_label": "Ankara",
+         "to_label": "Budapeşte"
+        },
+        {
+         "provider": "google",
+         "mode": "flight",
+         "origin": "BUD",
+         "destination": "IST",
+         "date": "2027-03-14",
+         "price": 6868.0,
+         "currency": "TRY",
+         "carrier": "TAROM",
+         "depart": "18:20",
+         "arrive": "10:50",
+         "arrive_day_offset": 1,
+         "stops": 1,
+         "duration_min": 870,
+         "bags_included": true,
+         "link": "https://www.google.com/travel/flights/search?tfs=GhwSCjIwMjctMDMtMTQoAWoFEgNCVURyBRIDSVNUQgEBSAFqBBAAGAGYAQI%3D&hl=tr&curr=TRY",
          "note": "Google tahmini valiz ücreti dahil",
          "from_label": "Budapeşte",
          "to_label": "İstanbul"
@@ -784,7 +1119,7 @@
         "Budapeşte",
         "İstanbul"
        ],
-       "total": 19565.0,
+       "total": 18922.0,
        "bags_included": true,
        "legs": [
         {
@@ -811,18 +1146,18 @@
          "provider": "google",
          "mode": "flight",
          "origin": "BUD",
-         "destination": "SAW",
+         "destination": "IST",
          "date": "2027-03-13",
-         "price": 7582.0,
+         "price": 6939.0,
          "currency": "TRY",
-         "carrier": "AJet",
-         "depart": "14:35",
-         "arrive": "18:50",
-         "arrive_day_offset": 0,
-         "stops": 0,
-         "duration_min": 135,
+         "carrier": "LOT",
+         "depart": "18:00",
+         "arrive": "14:00",
+         "arrive_day_offset": 1,
+         "stops": 1,
+         "duration_min": 1080,
          "bags_included": true,
-         "link": "https://www.google.com/travel/flights/search?tfs=GhwSCjIwMjctMDMtMTMoAWoFEgNCVURyBRIDU0FXQgEBSAFqBBAAGAGYAQI%3D&hl=tr&curr=TRY",
+         "link": "https://www.google.com/travel/flights/search?tfs=GhwSCjIwMjctMDMtMTMoAWoFEgNCVURyBRIDSVNUQgEBSAFqBBAAGAGYAQI%3D&hl=tr&curr=TRY",
          "note": "Google tahmini valiz ücreti dahil",
          "from_label": "Budapeşte",
          "to_label": "İstanbul"
@@ -833,8 +1168,8 @@
     }
    ],
    "headline": {
-    "start": "2027-03-04",
-    "end": "2027-03-09",
+    "start": "2027-03-05",
+    "end": "2027-03-10",
     "total_days": 6,
     "stays": [
      6
@@ -845,7 +1180,7 @@
      "Budapeşte",
      "İstanbul"
     ],
-    "total": 7985.0,
+    "total": 13798.0,
     "bags_included": true,
     "legs": [
      {
@@ -853,17 +1188,17 @@
       "mode": "flight",
       "origin": "ESB",
       "destination": "BUD",
-      "date": "2027-03-04",
-      "price": 4395.0,
+      "date": "2027-03-05",
+      "price": 9625.0,
       "currency": "TRY",
-      "carrier": "AJet",
-      "depart": "09:55",
-      "arrive": "13:35",
-      "arrive_day_offset": 0,
+      "carrier": "Pegasus",
+      "depart": "21:05",
+      "arrive": "09:25",
+      "arrive_day_offset": 1,
       "stops": 1,
-      "duration_min": 340,
+      "duration_min": 860,
       "bags_included": true,
-      "link": "https://www.google.com/travel/flights/search?tfs=GhwSCjIwMjctMDMtMDQoAWoFEgNFU0JyBRIDQlVEQgEBSAFqBBAAGAGYAQI%3D&hl=tr&curr=TRY",
+      "link": "https://www.google.com/travel/flights/search?tfs=GhwSCjIwMjctMDMtMDUoAWoFEgNFU0JyBRIDQlVEQgEBSAFqBBAAGAGYAQI%3D&hl=tr&curr=TRY",
       "note": "Google tahmini valiz ücreti dahil",
       "from_label": "Ankara",
       "to_label": "Budapeşte"
@@ -873,8 +1208,8 @@
       "mode": "flight",
       "origin": "BUD",
       "destination": "SAW",
-      "date": "2027-03-09",
-      "price": 3590.0,
+      "date": "2027-03-10",
+      "price": 4173.0,
       "currency": "TRY",
       "carrier": "Pegasus",
       "depart": "15:10",
@@ -883,14 +1218,14 @@
       "stops": 0,
       "duration_min": 125,
       "bags_included": true,
-      "link": "https://www.google.com/travel/flights/search?tfs=GhwSCjIwMjctMDMtMDkoAWoFEgNCVURyBRIDU0FXQgEBSAFqBBAAGAGYAQI%3D&hl=tr&curr=TRY",
+      "link": "https://www.google.com/travel/flights/search?tfs=GhwSCjIwMjctMDMtMTAoAWoFEgNCVURyBRIDU0FXQgEBSAFqBBAAGAGYAQI%3D&hl=tr&curr=TRY",
       "note": "Google tahmini valiz ücreti dahil",
       "from_label": "Budapeşte",
       "to_label": "İstanbul"
      }
     ]
    },
-   "unpriced_candidates": 12,
+   "unpriced_candidates": 6,
    "calendars": [
     {
      "leg": 0,
@@ -898,14 +1233,14 @@
      "to": "Budapeşte",
      "mode": "flight",
      "prices": {
-      "2027-03-02": 4893.0,
-      "2027-03-03": null,
-      "2027-03-04": 4395.0,
+      "2027-03-02": null,
+      "2027-03-03": 10399.0,
+      "2027-03-04": null,
       "2027-03-05": 9625.0,
       "2027-03-06": 9556.0,
       "2027-03-07": 11983.0,
-      "2027-03-08": null,
-      "2027-03-09": null,
+      "2027-03-08": 11983.0,
+      "2027-03-09": 8083.0,
       "2027-03-10": 11983.0
      }
     },
@@ -915,14 +1250,14 @@
      "to": "İstanbul",
      "mode": "flight",
      "prices": {
-      "2027-03-06": null,
+      "2027-03-06": 6627.0,
       "2027-03-07": 3589.0,
       "2027-03-08": 3646.0,
       "2027-03-09": 3590.0,
-      "2027-03-10": null,
+      "2027-03-10": 4173.0,
       "2027-03-11": 4914.0,
       "2027-03-12": 5874.0,
-      "2027-03-13": 7582.0,
+      "2027-03-13": 6939.0,
       "2027-03-14": 6868.0
      }
     }
@@ -931,15 +1266,10 @@
    "trend": [
     {
      "t": "2026-12-12",
-     "p": 7985.0
+     "p": 13798.0
     }
    ],
-   "all_time_low": 7985.0,
-   "last_notification": {
-    "at": "2026-12-12T11:00:58+03:00",
-    "reason": "İlk tarama sonucu hazır.",
-    "channels": []
-   }
+   "all_time_low": 7985.0
   }
  ]
 }
