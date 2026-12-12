@@ -17,6 +17,7 @@ def setup(tmp_path, frequency):
     (tmp_path / "config" / "trips.json").write_text(json.dumps(trips))
     s = json.loads((tmp_path / "config" / "settings.json").read_text())
     s["request_delay_seconds"] = [0, 0]
+    s["hotels"] = {"max_searches_per_run": 50}  # örnek otel listeleri ilk çalışmada tamamlansın
     (tmp_path / "config" / "settings.json").write_text(json.dumps(s))
     return tmp_path
 

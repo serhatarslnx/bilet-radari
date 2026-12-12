@@ -14,6 +14,7 @@ import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from . import hotels as hotel_mod
 from .config import ROOT, load_json, load_settings, load_trips
 from .models import Trip
 from .notify import build_message, decide, send_all
@@ -169,7 +170,11 @@ def run(root: Path = ROOT, only: str | None = None, mock: bool = False, notify: 
                                              "channels": channels}
         out_trips.append(trip_out)
 
-    if (scheduled or changed_only or only) and scanned == 0:
+    hotel_cache = load_json(root / "data" / "hotels.json", {"stays": {}})
+    hotel_updates = hotel_stage(trips, out_trips, hotel_cache, settings, now, mock, searcher.notes,
+                                allow_refresh=not (only or changed_only))
+
+    if (scheduled or changed_only or only) and scanned == 0 and not hotel_updates:
         log.info("Taranacak seyahat yok")
         return None
 
@@ -192,7 +197,81 @@ def run(root: Path = ROOT, only: str | None = None, mock: bool = False, notify: 
     # saatlik taramada her saat commit'lendiği için dosyayı sıkıştırılmış yaz
     (root / "data" / "results.json").write_text(json.dumps(results, ensure_ascii=False, separators=(",", ":")), "utf-8")
     (root / "data" / "history.json").write_text(json.dumps(history, ensure_ascii=False, indent=1), "utf-8")
+    if hotel_updates or not (root / "data" / "hotels.json").exists():
+        hotel_cache["generated_at"] = now.isoformat(timespec="seconds")
+        (root / "data" / "hotels.json").write_text(
+            json.dumps(hotel_cache, ensure_ascii=False, separators=(",", ":")), "utf-8")
+    results["hotel_updates"] = hotel_updates
     return results
+
+
+def hotel_stage(trips: list[Trip], out_trips: list[dict], cache: dict, settings: dict, now: datetime,
+                mock: bool, notes: set, allow_refresh: bool = True) -> int:
+    """Her seyahatin en iyi seçeneğindeki duraklar için otel önerilerini günceller.
+
+    Eksik olanlar her çalışmada, eskiyenler (varsayılan 24 saat) yalnızca zamanlanmış ya da tam
+    taramada aranır. Bir çalışmada en fazla birkaç şehir/tarih aranır ki tarama uzamasın.
+    Dönen değer: aranan şehir/tarih sayısı."""
+    cfg = {**hotel_mod.DEFAULTS, **(settings.get("hotels") or {})}
+    stays = cache.setdefault("stays", {})
+    by_id = {t.id: t for t in trips}
+    needed: dict[str, dict] = {}
+    for t in out_trips:
+        trip = by_id.get(t["id"])
+        if not cfg["enabled"] or not trip or not trip.active or not trip.hotels or not t.get("headline"):
+            t["hotel_stays"] = []
+            continue
+        t["hotel_stays"] = hotel_mod.stays_for(trip, t["headline"])
+        for s in t["hotel_stays"]:
+            needed.setdefault(s["key"], s)
+
+    searcher = None
+    done = 0
+    for key, s in needed.items():
+        entry = stays.get(key)
+        age_h = None
+        if entry and entry.get("searched_at"):
+            try:
+                age_h = (now - datetime.fromisoformat(entry["searched_at"])).total_seconds() / 3600
+            except ValueError:
+                age_h = None
+        fresh = age_h is not None and age_h < float(cfg["refresh_hours"]) and entry.get("status") != "error"
+        if entry and (fresh or not allow_refresh):
+            continue
+        if done >= int(cfg["max_searches_per_run"]):
+            notes.add("Bazı duraklar için otel araması bir sonraki çalışmaya kaldı")
+            break
+        cin, cout = datetime.fromisoformat(s["checkin"]).date(), datetime.fromisoformat(s["checkout"]).date()
+        log.info("== Otel: %s %s → %s ==", s["label"], s["checkin"], s["checkout"])
+        try:
+            if mock:
+                res = hotel_mod.mock_search(s["city"], cin, cout, s["adults"], int(cfg["count"]))
+            else:
+                searcher = searcher or hotel_mod.HotelSearch(settings)
+                res = searcher.search(s["city"], cin, cout, s["adults"], alt_names=(s["label"],))
+        except Exception as e:  # noqa: BLE001 – otel hatası uçuş sonuçlarını etkilemesin
+            log.warning("otel araması başarısız: %s", e)
+            res = {"status": "error", "message": f"Otel araması başarısız: {str(e)[:160]}", "hotels": []}
+        done += 1
+        if res["status"] == "error":
+            notes.add(f"{s['label']} için otel listesi alınamadı")
+            if entry and entry.get("hotels"):
+                entry["refresh_error"] = res.get("message")
+                continue
+        stays[key] = {**res, **{k: s[k] for k in ("label", "city", "checkin", "checkout", "nights", "adults")},
+                      "searched_at": now.isoformat(timespec="seconds")}
+
+    # artık hiçbir seyahatin kullanmadığı eski kayıtları temizle
+    for key in list(stays):
+        if key in needed:
+            continue
+        try:
+            old = (now - datetime.fromisoformat(stays[key].get("searched_at", ""))).days >= 2
+        except ValueError:
+            old = True
+        if old:
+            del stays[key]
+    return done
 
 
 def main(argv=None):

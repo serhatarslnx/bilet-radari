@@ -28,6 +28,14 @@ DEFAULT_SETTINGS: dict = {
     "fx_fallback": {"EUR": 44.0, "USD": 41.0, "HUF": 0.115, "CZK": 1.75, "PLN": 10.3, "CHF": 47.0, "GBP": 52.0},
     "app_url": "",
     "daily_hour": 6,  # günlük seyahatlerin taranacağı saat (Türkiye saati)
+    "hotels": {
+        "enabled": True,
+        "count": 20,          # her durak için öneri sayısı
+        "min_score": 80,      # 100 üzerinden misafir puanı
+        "max_eur": 150,       # gecelik üst sınır (vergiler dahil)
+        "max_eur_ext": 200,   # yeterli otel çıkmazsa genişletilen sınır
+        "refresh_hours": 24,  # aynı şehir/tarih için yeniden arama aralığı
+    },
 }
 
 
@@ -134,6 +142,7 @@ def parse_trip(d: dict) -> Trip:
         max_stops=None if max_stops in (None, "", -1) else int(max_stops),
         target_price=float(target) if target not in (None, "") else None,
         frequency=frequency,
+        hotels=bool(d.get("hotels", True)),
         raw=d,
     )
 

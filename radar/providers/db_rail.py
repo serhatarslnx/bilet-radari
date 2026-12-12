@@ -143,6 +143,7 @@ class DBRailProvider(Provider):
                     stops=int(j.get("umstiegsAnzahl", len(parts) - 1)),
                     duration_min=int(dur) // 60 if dur else None,
                     bags_included=True,
+                    price_eur=float(price["betrag"]) if price.get("waehrung", "EUR") == "EUR" else None,
                     link=link,
                     note="kısmi fiyat: güzergahın bir bölümü DB dışında satılıyor" if partial else None,
                 ))

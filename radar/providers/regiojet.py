@@ -110,5 +110,6 @@ class RegioJetProvider(Provider):
                 bags_included=True,
                 link="https://regiojet.com/",
                 note=f"{x['freeSeatsCount']} boş koltuk",
+                price_eur=float(x["priceFrom"]) * req.passengers,
             ))
         return offers

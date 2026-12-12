@@ -24,6 +24,7 @@ class Searcher:
         self.budget = Budget(int(settings.get("max_requests_per_run", 400)), delay)
         self.serp_budget = Budget(int(settings.get("serpapi_max_per_run", 60)), (0.5, 1.0))
         self.fx = FX(settings["currency"], settings.get("fx_fallback", {}))
+        self.fx_eur = FX("EUR", settings.get("fx_fallback", {}))
         self.cache: dict[tuple, list[Offer]] = {}
         self.errors: list[dict] = []
         self.notes: set[str] = set()
@@ -63,6 +64,12 @@ class Searcher:
         if key in self.cache:
             return self.cache[key]
         offers = provider.search(req)
+        for o in offers:  # tren biletlerinin euro karşılığı
+            if o.mode == "train" and o.price > 0 and o.price_eur is None:
+                try:
+                    o.price_eur = self.fx_eur.convert(o.price, o.currency)
+                except ProviderError:
+                    pass
         self.cache[key] = offers
         self.provider_counts[provider.name] = self.provider_counts.get(provider.name, 0) + 1
         return offers

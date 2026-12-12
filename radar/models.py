@@ -64,6 +64,7 @@ class Trip:
     max_stops: int | None
     target_price: float | None
     frequency: str = "daily"  # daily: günde bir, hourly: saatte bir
+    hotels: bool = True  # duraklar için otel önerisi aransın mı
     raw: dict = field(default_factory=dict, repr=False)
 
     @property
@@ -76,7 +77,7 @@ class Trip:
 
     def fingerprint(self) -> str:
         """Tanım değişince geçmiş karşılaştırması sıfırlansın diye özet."""
-        relevant = {k: v for k, v in self.raw.items() if k not in ("name", "active", "target_price", "notes", "frequency")}
+        relevant = {k: v for k, v in self.raw.items() if k not in ("name", "active", "target_price", "notes", "frequency", "hotels")}
         return hashlib.sha1(json.dumps(relevant, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:12]
 
 
@@ -103,10 +104,13 @@ class Offer:
     bags_included: bool | None = None  # istenen valiz fiyata dahil mi
     link: str | None = None
     note: str | None = None
+    price_eur: float | None = None  # tren biletlerinde euro karşılığı
 
     def to_dict(self) -> dict:
         d = asdict(self)
         d["price"] = round(self.price, 2)
+        if self.price_eur is not None:
+            d["price_eur"] = round(self.price_eur, 2)
         return d
 
 
