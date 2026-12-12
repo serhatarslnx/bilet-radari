@@ -275,13 +275,13 @@
           {
             "places": [
               {
-                "id": "city:PRG",
-                "label": "Prag",
-                "country": "CZ",
+                "id": "city:BUD",
+                "label": "Budapeşte",
+                "country": "HU",
                 "airports": [
-                  "PRG"
+                  "BUD"
                 ],
-                "rail": "Praha"
+                "rail": "Budapest"
               }
             ],
             "stay_days": 5
