@@ -167,3 +167,19 @@ def test_drop_measured_from_last_notified():
     assert decide(t, {"headline": {"total": 8500}}, prev, rules) is None
     # 7500: hem yeni en düşük hem düşüş
     assert decide(t, {"headline": {"total": 7500}}, prev, rules) is not None
+
+
+def test_unpriced_train_leg_keeps_trip(monkeypatch):
+    from radar.search import Searcher
+    t = trip(route={"origins": [ANK], "stops": [{"places": [BUD], "stay_days": 3}, {"places": [VIE], "stay_days": 3}],
+                    "destinations": [ANK], "modes": ["flight", "train", "flight"]}, flex_days=0, stay_variation=0)
+    cands, queries = plan(t, TODAY)
+    s = Searcher({"currency": "TRY", "train_providers": [], "max_requests_per_run": 100,
+                  "request_delay_seconds": [0, 0]}, mock=False)
+    monkeypatch.setattr(s, "_flight", lambda trip_, q: [_offer(q, 1000)])
+    offers, _ = s.search_trip(t, queries)
+    best = {k: v[0] for k, v in offers.items()}
+    res = optimize(t, cands, best)
+    o = res["headline"]
+    assert o["missing_prices"] == 1 and o["total"] == 2000
+    assert [l["provider"] for l in o["legs"]] == ["t", "none", "t"]

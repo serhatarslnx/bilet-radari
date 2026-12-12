@@ -289,9 +289,10 @@ function legHtml(l, curr) {
   const bits = [`${l.origin} → ${l.destination}`, l.carrier, l.stops ? `${l.stops} aktarma` : (l.mode === "flight" ? "direkt" : ""), fmtDur(l.duration_min)].filter(Boolean);
   const warn = l.bags_included === false ? `<div class="warn">Valiz ücreti bu fiyata dahil değil</div>` : "";
   const note = l.note ? `<div class="ld">${esc(l.note)}</div>` : "";
-  const link = l.link ? `<a href="${esc(l.link)}" target="_blank" rel="noopener">${l.mode === "train" ? "Bilet sitesinde aç" : "Google Flights'ta aç"}</a>` : "";
+  const unpriced = l.provider === "none";
+  const link = l.link ? `<a href="${esc(l.link)}" target="_blank" rel="noopener">${unpriced ? "Tren seferlerine bak" : l.mode === "train" ? "Bilet sitesinde aç" : "Google Flights'ta aç"}</a>` : "";
   return `<li class="${l.mode}"><div class="lt">${fmtDate(l.date)} ${fmtDow(l.date)}${esc(times)}</div>
-    <div class="lp">${fmtMoney(l.price, curr)}</div>
+    <div class="lp">${unpriced ? "Fiyat yok" : fmtMoney(l.price, curr)}</div>
     <div class="ld">${esc(bits.join(", "))}</div>${note}${warn}${link}</li>`;
 }
 
@@ -336,7 +337,7 @@ function renderDetail(id) {
       html += `<details class="opt" ${gi === 0 && oi === 0 ? "open" : ""}><summary>
           <span class="dates">${fmtRange(o.start, o.end)}</span>
           <span class="total">${fmtMoney(o.total, curr)}</span>
-          <span class="sub">${fmtDow(o.start)}–${fmtDow(o.end)}${multi}${esc(places)}${o.bags_included ? "" : ", valiz kısmen hariç"}</span>
+          <span class="sub">${fmtDow(o.start)}–${fmtDow(o.end)}${multi}${esc(places)}${o.bags_included ? "" : ", valiz kısmen hariç"}${o.missing_prices ? ", tren fiyatı hariç" : ""}</span>
         </summary><ul class="legs">${o.legs.map((l) => legHtml(l, curr)).join("")}</ul></details>`;
     });
     html += `</section>`;

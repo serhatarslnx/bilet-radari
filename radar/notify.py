@@ -36,7 +36,8 @@ def option_line(o: dict, cur: str) -> str:
     legs = "; ".join(
         f"{fmt_date(l['date'])} {l.get('depart') or ''} {l.get('carrier') or ''}".strip() for l in o["legs"]
     )
-    return f"{fmt_range(o['start'], o['end'])}, {o['total_days']} gün: {fmt_money(o['total'], cur)}\n  {legs}"
+    extra = " (tren fiyatı hariç)" if o.get("missing_prices") else ""
+    return f"{fmt_range(o['start'], o['end'])}, {o['total_days']} gün: {fmt_money(o['total'], cur)}{extra}\n  {legs}"
 
 
 def build_message(trip_name: str, reason: str, result: dict, cur: str, app_url: str = "") -> tuple[str, str]:

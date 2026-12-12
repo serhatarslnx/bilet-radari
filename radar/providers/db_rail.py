@@ -42,9 +42,17 @@ class DBRailProvider(Provider):
         self.session = requests.Session()
         self.session.headers.update(HEADERS)
         self._stations: dict[str, dict | None] = {}
+        self.blocked = False
+
+    def _check_block(self, e: Exception):
+        resp = getattr(e, "response", None)
+        if resp is not None and resp.status_code in (401, 403, 429):
+            self.blocked = True
 
     def station(self, query: str) -> dict | None:
         key = query.strip().lower()
+        if self.blocked:
+            raise ProviderError("Deutsche Bahn bu sunucudan gelen istekleri engelliyor")
         if key in self._stations:
             return self._stations[key]
         self.budget.take()
@@ -54,6 +62,7 @@ class DBRailProvider(Provider):
             r.raise_for_status()
             items = r.json()
         except Exception as e:  # noqa: BLE001
+            self._check_block(e)
             raise ProviderError(f"DB istasyon araması başarısız ({query}): {e}") from e
         st = next((i for i in items if i.get("id")), None)
         self._stations[key] = st
@@ -91,6 +100,7 @@ class DBRailProvider(Provider):
             r.raise_for_status()
             data = r.json()
         except Exception as e:  # noqa: BLE001
+            self._check_block(e)
             raise ProviderError(f"DB fiyat sorgusu başarısız: {e}") from e
 
         link = ("https://int.bahn.de/en/buchung/fahrplan/suche#sts=true"

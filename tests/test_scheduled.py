@@ -38,3 +38,16 @@ def test_hourly_trip_scanned_every_run(tmp_path):
     assert m.run(root, mock=True, notify=False, scheduled=True) is not None
     res = m.run(root, mock=True, notify=False, scheduled=True)
     assert res is not None and res["trips"][0]["frequency"] == "hourly"
+
+
+def test_manual_trip_run_also_scans_new_trips(tmp_path):
+    root = setup(tmp_path, "daily")
+    m.run(root, mock=True, notify=False)
+    trips = json.loads((root / "config" / "trips.json").read_text())
+    new = json.loads(json.dumps(trips["trips"][0]))
+    new["id"], new["name"] = "yeni", "Yeni"
+    trips["trips"].append(new)
+    (root / "config" / "trips.json").write_text(json.dumps(trips))
+    res = m.run(root, mock=True, notify=False, only="budapeste-mart")
+    by = {t["id"]: t for t in res["trips"]}
+    assert by["yeni"].get("headline")  # yeni seyahat de tarandı

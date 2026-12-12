@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import os
 
+from urllib.parse import quote_plus
+
 from .models import Offer, Trip
 from .planner import LegQuery
 from .providers.base import FX, Budget, BudgetExceeded, Provider, ProviderError, SearchRequest, log
@@ -138,8 +140,21 @@ class Searcher:
             except BudgetExceeded as e:
                 self.notes.add(str(e) + " – bazı tarihler taranamadı")
                 exhausted = True
+            if not offers and q.mode in ("train", "any") and not exhausted:
+                offers = [self._unpriced_train(q)]
             out[q.key] = offers
         return out, exhausted
+
+    def _unpriced_train(self, q: LegQuery) -> Offer:
+        """Tren fiyatı alınamayan bacak için yer tutucu: güzergah planda kalsın ama toplam fiyata eklenmesin."""
+        self.notes.add("Bazı tren bacaklarının fiyatı alınamadı; bu bacaklar toplam fiyata dahil değil")
+        a, b = q.from_place.rail or q.from_place.label, q.to_place.rail or q.to_place.label
+        return Offer(
+            provider="none", mode="train", origin=a, destination=b, date=q.date.isoformat(), price=0.0,
+            currency=self.fx.target, carrier="Tren", bags_included=None,
+            link="https://www.google.com/search?q=" + quote_plus(f"{a} {b} train {q.date.isoformat()}"),
+            note="Tren fiyatı otomatik alınamadı; toplam fiyata dahil değil.",
+        )
 
 
 def configured_channels() -> list[str]:

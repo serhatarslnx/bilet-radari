@@ -28,6 +28,8 @@ jobs:
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main   # sırada beklerken gelen son değişiklikleri (yeni seyahatler, sonuçlar) de al
 
       - uses: actions/setup-python@v5
         with:
@@ -70,7 +72,9 @@ jobs:
           if git diff --cached --quiet; then echo "Değişiklik yok"; exit 0; fi
           git commit -m "Tarama sonuçları $(TZ=Europe/Istanbul date '+%Y-%m-%d %H:%M')"
           for i in 1 2 3; do
-            git pull --rebase --autostash && git push && exit 0
+            # çakışmada bu taramanın sonuçlarını esas al
+            git pull --rebase --autostash -X theirs && git push && exit 0
+            git rebase --abort 2>/dev/null || true
             sleep 5
           done
           exit 1

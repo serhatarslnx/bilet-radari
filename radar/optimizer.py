@@ -51,6 +51,7 @@ def optimize(trip: Trip, candidates: list[Candidate], best: dict[tuple, Offer | 
             "places": [p.label for p in c.places],
             "total": round(total, 2),
             "bags_included": all(leg.get("bags_included") is not False for leg in legs),
+            "missing_prices": sum(1 for leg in legs if leg.get("provider") == "none"),
             "legs": legs,
         })
 

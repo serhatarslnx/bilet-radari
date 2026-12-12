@@ -54,22 +54,16 @@ def test_google_error_counts(monkeypatch):
         except Exception:
             pass
     assert p.consecutive_failures == 3
-    assert p.budget.used == 6  # her sorgu bir kez tekrar denendi
+    assert p.budget.used == 3  # okunamayan sayfa sağlayıcı düzeyinde tekrar denenmez (getirici dener)
 
 
-def test_google_retry_recovers(monkeypatch):
-    calls = {"n": 0}
-
-    def flaky(q, **k):
-        calls["n"] += 1
-        if calls["n"] == 1:
-            raise AttributeError("'NoneType' object has no attribute 'text'")
-        return fast_flights.ResultList([])
-    monkeypatch.setattr(fast_flights, "get_flights", flaky)
-    monkeypatch.setattr(gf.time, "sleep", lambda s: None)
+def test_google_no_route_is_empty_not_error(monkeypatch):
+    def no_route(q, **k):
+        raise TypeError("'NoneType' object is not subscriptable")
+    monkeypatch.setattr(fast_flights, "get_flights", no_route)
     p = gf.GoogleFlightsProvider(SETTINGS, Budget(10, (0, 0)), fx())
-    assert p.search(SearchRequest("ESB", "BUD", "2027-03-06", 1, "checked", 1, "TRY")) == []
-    assert calls["n"] == 2 and p.consecutive_failures == 0
+    assert p.search(SearchRequest("BTS", "PRG", "2027-03-07", 1, "checked", 1, "TRY")) == []
+    assert p.consecutive_failures == 0
 
 
 def test_db_parse(monkeypatch):
@@ -121,30 +115,54 @@ def test_tcdd_resolve_and_parse(monkeypatch):
     assert offers[0].price == 1860 and offers[0].depart == "06:00" and offers[0].duration_min == 255
 
 
+class _Res:
+    def __init__(self, url, text):
+        self.url, self.text = url, text
+
+
+SGSYNC = "https://www.google.com/sgsync?url=https://www.google.com/travel/flights?tfs%3DABC%26curr%3DTRY&sig=x"
+
+
+def _query():
+    return gf.GoogleFlightsProvider(SETTINGS, Budget(10, (0, 0)), fx())._query(
+        SearchRequest("ESB", "BUD", "2027-03-06", 1, "checked", 1, "TRY"))
+
+
 def test_session_fetch_follows_sgsync(monkeypatch):
-    class Res:
-        def __init__(self, url, text):
-            self.url, self.text = url, text
+    calls = []
 
-    class FakeClient:
-        def __init__(self):
-            self.calls = []
-
-        def get(self, url, params=None):
-            self.calls.append((url, params))
-            if len(self.calls) == 1:
-                return Res("https://www.google.com/sgsync?url=https://www.google.com/travel/flights?tfs%3DABC%26curr%3DTRY&sig=x",
-                           "<html>sync</html>")
-            return Res(url, '<script class="ds:1">data</script>')
+    def get(url, params=None):
+        calls.append(url)
+        if len(calls) == 1:
+            return _Res(SGSYNC, "<html>sync</html>")
+        return _Res(url, '<script class="ds:1">data</script>')
 
     f = gf.session_fetcher()
-    fake = FakeClient()
-    f._client = fake
-    q = gf.GoogleFlightsProvider(SETTINGS, Budget(10, (0, 0)), fx())._query(
-        SearchRequest("ESB", "BUD", "2027-03-06", 1, "checked", 1, "TRY"))
-    html = f.fetch_html(q)
-    assert "ds:1" in html
-    assert fake.calls[1][0] == "https://www.google.com/travel/flights?tfs=ABC&curr=TRY"
+    monkeypatch.setattr(f, "client", lambda: type("C", (), {"get": staticmethod(get)})())
+    assert "ds:1" in f.fetch_html(_query())
+    assert calls[1] == "https://www.google.com/travel/flights?tfs=ABC&curr=TRY"
+
+
+def test_session_fetch_new_session_after_repeated_sgsync(monkeypatch):
+    calls, sessions = [], []
+    f = gf.session_fetcher()
+
+    def make_client():
+        if f._client is None:
+            f._client = object()
+            sessions.append(f._client)
+
+        def get(url, params=None):
+            calls.append(url)
+            if len(calls) <= 3:  # ilk istek, adres takibi ve ilk yeni oturum ara sayfaya düşer
+                return _Res(SGSYNC, "<html>sync</html>")
+            return _Res(url, '<script class="ds:1">data</script>')
+        return type("C", (), {"get": staticmethod(get)})()
+
+    monkeypatch.setattr(f, "client", make_client)
+    monkeypatch.setattr(gf.time, "sleep", lambda s: None)
+    assert "ds:1" in f.fetch_html(_query())
+    assert len(calls) == 4 and len(sessions) == 3 and f.sgsync_count == 2
 
 
 def test_google_not_found_retried_once(monkeypatch):

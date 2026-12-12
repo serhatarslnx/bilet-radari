@@ -18,18 +18,27 @@ from .base import Provider, ProviderError, SearchRequest, log
 URL = "https://www.google.com/travel/flights"
 
 
-def session_fetcher():
-    """Çerezleri koruyan tek bir oturumla Google Flights sayfasını getiren entegrasyon.
+def _snippet(html: str) -> str:
+    """Tanı için ara sayfanın kısa, tek satırlık özeti (Actions kaydına yazılır)."""
+    import re
+    text = re.sub(r"\s+", " ", html or "")
+    return text[:400]
 
-    fast-flights her sorguda yeni bir oturum açıyor; Google bazı yeni oturumları önce bir
-    "sgsync" ara sayfasına yönlendiriyor ve o sayfada uçuş verisi olmuyor. Aynı oturumu
-    sürdürmek ve ara sayfaya düşünce asıl adresi yeniden istemek bu sorunu gideriyor.
+
+def session_fetcher():
+    """Google Flights sayfasını getiren entegrasyon.
+
+    Google bazı oturumları önce bir "sgsync" ara sayfasına yönlendiriyor ve o sayfada uçuş verisi
+    olmuyor. Bu durumda önce aynı oturumla asıl adres yeniden istenir; o da olmazsa oturum
+    atılıp yenisiyle, artan beklemelerle iki kez daha denenir.
     """
     from fast_flights.integrations.base import FetchIntegration
 
     class SessionFetch(FetchIntegration):
         def __init__(self):
             self._client = None
+            self.logged = False
+            self.sgsync_count = 0
 
         def client(self):
             if self._client is None:
@@ -40,12 +49,24 @@ def session_fetcher():
 
         def fetch_html(self, q, /) -> str:
             params = q.params() if hasattr(q, "params") else {"q": q}
-            res = self.client().get(URL, params=params)
-            final = str(getattr(res, "url", "") or "")
-            if "sgsync" in final:
-                target = parse_qs(urlparse(final).query).get("url", [None])[0]
-                log.debug("google: sgsync ara sayfası, asıl adres yeniden isteniyor")
-                res = self.client().get(target) if target else self.client().get(URL, params=params)
+            res = None
+            for attempt in range(3):
+                res = self.client().get(URL, params=params)
+                final = str(getattr(res, "url", "") or "")
+                if "sgsync" not in final:
+                    return res.text
+                self.sgsync_count += 1
+                if not self.logged:
+                    self.logged = True
+                    log.warning("google: sgsync ara sayfası geldi; içerik özeti: %s", _snippet(res.text))
+                if attempt == 0:
+                    target = parse_qs(urlparse(final).query).get("url", [None])[0]
+                    if target:
+                        res2 = self.client().get(target)
+                        if "sgsync" not in str(getattr(res2, "url", "") or ""):
+                            return res2.text
+                self._client = None  # yeni oturumla dene
+                time.sleep(random.uniform(3, 7) * (attempt + 1))
             return res.text
 
     return SessionFetch()
@@ -112,14 +133,14 @@ class GoogleFlightsProvider(Provider):
                     continue
                 self.consecutive_failures = 0
                 return []
+            except TypeError:
+                # Sayfa geldi ama uçuş listesi boş (ör. o güzergahta hiç sefer yok): sonuç yok say
+                log.info("google %s→%s %s: bu güzergahta sefer bulunamadı",
+                         req.origin_code, req.destination_code, req.date)
+                self.consecutive_failures = 0
+                return []
             except Exception as e:  # noqa: BLE001 - kütüphane sayfa değişince çeşitli hatalar atabilir
-                # Google bazen araya bir yönlendirme sayfası (sgsync) koyuyor; kısa bir beklemeyle
-                # ikinci deneme çoğunlukla düzgün sonuç veriyor.
-                if attempt == 1:
-                    log.info("google %s→%s %s: ilk deneme okunamadı, tekrar deneniyor",
-                             req.origin_code, req.destination_code, req.date)
-                    time.sleep(random.uniform(4, 8))
-                    continue
+                # Getirici zaten yeni oturumlarla tekrar denedi; burada bir daha denemeye gerek yok.
                 self.consecutive_failures += 1
                 raise ProviderError(f"Google Flights yanıtı okunamadı: {type(e).__name__}: {e}") from e
         self.consecutive_failures = 0

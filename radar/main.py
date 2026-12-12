@@ -74,8 +74,10 @@ def run(root: Path = ROOT, only: str | None = None, mock: bool = False, notify: 
     scanned = 0
 
     for trip in trips:
-        skip = (only and trip.id != only) or not trip.active or (
-            scheduled and not only and not is_due(trip, prev_by_id.get(trip.id), now, daily_hour))
+        prev = prev_by_id.get(trip.id)
+        never = not prev or prev.get("fingerprint") != trip.fingerprint()  # yeni ya da değişmiş seyahat
+        skip = not trip.active or (only and trip.id != only and not never) or (
+            scheduled and not only and not is_due(trip, prev, now, daily_hour))
         if skip:
             if trip.id in prev_by_id:
                 kept = dict(prev_by_id[trip.id])
