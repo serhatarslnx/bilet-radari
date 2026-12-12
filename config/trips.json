@@ -5,16 +5,116 @@
       "id": "budapeste-mart",
       "name": "Budapeşte – Mart",
       "active": true,
-      "window": {"mode": "range", "start": "2027-03-04", "end": "2027-03-12"},
+      "window": {
+        "mode": "range",
+        "start": "2027-03-04",
+        "end": "2027-03-12"
+      },
       "flex_days": 2,
       "route": {
-        "origins": [{"id": "city:ESB", "label": "Ankara", "country": "TR", "airports": ["ESB"], "rail": "Ankara"}],
-        "stops": [
-          {"places": [{"id": "city:BUD", "label": "Budapeşte", "country": "HU", "airports": ["BUD"], "rail": "Budapest"}],
-           "stay_days": 6}
+        "origins": [
+          {
+            "id": "city:ESB",
+            "label": "Ankara",
+            "country": "TR",
+            "airports": [
+              "ESB"
+            ],
+            "rail": "Ankara"
+          }
         ],
-        "destinations": [{"id": "city:IST", "label": "İstanbul", "country": "TR", "airports": ["IST", "SAW"], "rail": "İstanbul"}],
-        "modes": ["flight", "flight"]
+        "stops": [
+          {
+            "places": [
+              {
+                "id": "city:BUD",
+                "label": "Budapeşte",
+                "country": "HU",
+                "airports": [
+                  "BUD"
+                ],
+                "rail": "Budapest"
+              }
+            ],
+            "stay_days": 6
+          }
+        ],
+        "destinations": [
+          {
+            "id": "city:IST",
+            "label": "İstanbul",
+            "country": "TR",
+            "airports": [
+              "IST",
+              "SAW"
+            ],
+            "rail": "İstanbul"
+          }
+        ],
+        "modes": [
+          "flight",
+          "flight"
+        ]
+      },
+      "stay_variation": 1,
+      "bags": "checked",
+      "passengers": 1,
+      "max_stops": 1,
+      "target_price": null
+    },
+    {
+      "id": "prag-8l3q",
+      "name": "Prag",
+      "active": true,
+      "window": {
+        "mode": "range",
+        "start": "2027-03-04",
+        "end": "2027-03-12"
+      },
+      "flex_days": 2,
+      "route": {
+        "origins": [
+          {
+            "id": "city:ESB",
+            "label": "Ankara",
+            "country": "TR",
+            "airports": [
+              "ESB"
+            ],
+            "rail": "Ankara"
+          }
+        ],
+        "stops": [
+          {
+            "places": [
+              {
+                "id": "city:PRG",
+                "label": "Prag",
+                "country": "CZ",
+                "airports": [
+                  "PRG"
+                ],
+                "rail": "Praha"
+              }
+            ],
+            "stay_days": 6
+          }
+        ],
+        "destinations": [
+          {
+            "id": "city:ESB",
+            "label": "Ankara",
+            "country": "TR",
+            "airports": [
+              "ESB"
+            ],
+            "rail": "Ankara"
+          }
+        ],
+        "modes": [
+          "flight",
+          "flight"
+        ]
       },
       "stay_variation": 1,
       "bags": "checked",
