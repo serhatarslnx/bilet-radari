@@ -70,10 +70,13 @@ Uygulamada bir seyahati kaydettiğinde tarama kendiliğinden başlar. Bir seyaha
 |---|---|---|
 | Google Flights ([fast-flights](https://github.com/AWeirdDev/flights)) | Uçuşlar | Ücretsiz, anahtar istemez. Valiz ücreti Google'ın havayollarından aldığı **tahmini** ücrettir; ödeme ekranındaki ücretle birkaç yüz lira fark edebilir. Resmi olmayan bir yöntemdir; Google sayfa yapısını değiştirirse geçici olarak bozulabilir. |
 | SerpApi (isteğe bağlı) | Uçuşlar, yedek | `SERPAPI_KEY` gizli değişkeni eklenirse Google art arda 3 kez yanıt vermediğinde devreye girer. Ücretsiz planda ayda 250 sorgu vardır. 20 kg bagajı fiyata ekleyemez, bu yüzden sonuçlar "valiz hariç" diye işaretlenir. |
-| Deutsche Bahn (int.bahn.de) | Avrupa'da tren | Deneysel. Günün en düşük fiyatını getirir. DB'nin satmadığı bazı uluslararası güzergahlarda fiyat çıkmayabilir ya da kısmi fiyat dönebilir. |
+| RegioJet | Orta Avrupa'da tren | Anahtar istemez, GitHub sunucularından çalışır. Çekya, Slovakya, Macaristan, Avusturya ve çevresindeki RegioJet trenlerini kapsar; başka şirketlerin trenleri görünmez. |
+| Deutsche Bahn (int.bahn.de) | Avrupa'da tren | Deneysel. DB, GitHub sunucularından gelen istekleri engelliyor; ev sunucusu gibi bir ev bağlantısında çalışır. |
 | TCDD | Türkiye'de tren | Deneysel. `TCDD_TOKEN` gerekir: ebilet.tcddtasimacilik.gov.tr'de bir sefer ara, tarayıcının geliştirici araçlarında `train-availability` isteğinin `Authorization` başlığını kopyala. Anahtarın süresi zamanla dolar. TCDD yurt dışı IP'leri engelleyebilir; GitHub sunucuları ABD'de olduğundan tarama başarısız olabilir. O durumda taramayı kendi bilgisayarında çalıştırabilirsin. |
 
 Türkiye'den Avrupa'ya doğrudan tren fiyatı otomatik alınamıyor. Bu bacaklarda uçak ya da "ikisi de" seçeneğini kullan.
+
+Bir tren bacağının fiyatı hiçbir kaynaktan alınamazsa seyahat yine hesaplanır; o bacak "Fiyat yok" olarak gösterilir ve toplama eklenmez. Avrupa genelini kapsayan Trainline, Omio, ÖBB ve Deutsche Bahn gibi kaynaklar GitHub'ın veri merkezi IP'lerini engelliyor (Aralık 2026'da denendi).
 
 **Sorgu sayısı:** Her gün ve havalimanı çifti bir sorgudur. Saatlik kontrolde bu sayı günde 24 kez tekrarlanır; Google'ın engelleme ihtimali arttığı için saatlik kontrolü birkaç seyahatle sınırlı tut. Saatlik taramada fiyat inip çıkabildiği için "fiyat düştü" bildirimi, son bildirilen fiyata göre hesaplanır; aynı düşüş tekrar tekrar bildirilmez. Örnekteki Budapeşte seyahati yaklaşık 27 sorgu tutar: 9 gidiş günü, 9 dönüş günü ve İstanbul'un iki havalimanı. Bütün ay seçip birden çok alternatif şehir eklersen sayı hızla büyür. Düzenleme ekranı yaklaşık sorgu sayısını gösterir. Tarama başına sınır 400'dür ve Ayarlar'dan değiştirilebilir. Sınır dolarsa önce asıl istediğin tarihler taranır.
 

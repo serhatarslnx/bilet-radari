@@ -645,7 +645,7 @@ async function pickPlace(defaultCountry) {
 /* ---------- ayarlar ---------- */
 function renderSettings() {
   setChrome("Ayarlar", false, "settings");
-  const s = { currency: "TRY", flight_provider: "google", max_requests_per_run: 400, train_providers: ["db", "tcdd"], ...S.settings };
+  const s = { currency: "TRY", flight_provider: "google", max_requests_per_run: 400, train_providers: ["regiojet", "db", "tcdd"], ...S.settings };
   const n = { on_first_result: true, drop_percent: 5, on_new_low: true, daily_summary: false, ...(S.settings.notify || {}) };
   const channels = S.results?.notification_channels || [];
   view.innerHTML = `<form class="form" id="cf">
@@ -666,7 +666,8 @@ function renderSettings() {
       <option value="google" ${s.flight_provider !== "serpapi" ? "selected" : ""}>Google Flights (ücretsiz, valizli fiyat)</option>
       <option value="serpapi" ${s.flight_provider === "serpapi" ? "selected" : ""}>SerpApi (anahtar gerekir, bagaj hariç)</option></select></div>
     <div class="field"><span class="label">Tren kaynakları</span>
-      <label class="check"><input type="checkbox" id="tp-db" ${s.train_providers.includes("db") ? "checked" : ""}><span>Avrupa: Deutsche Bahn (deneysel)</span></label>
+      <label class="check"><input type="checkbox" id="tp-rj" ${s.train_providers.includes("regiojet") ? "checked" : ""}><span>Orta Avrupa: RegioJet (Çekya, Slovakya, Macaristan, Avusturya ve çevresi)</span></label>
+      <label class="check"><input type="checkbox" id="tp-db" ${s.train_providers.includes("db") ? "checked" : ""}><span>Avrupa: Deutsche Bahn (GitHub sunucularını engelliyor; ev sunucusunda çalışır)</span></label>
       <label class="check"><input type="checkbox" id="tp-tcdd" ${s.train_providers.includes("tcdd") ? "checked" : ""}><span>Türkiye: TCDD (deneysel, TCDD_TOKEN gerekir)</span></label></div>
 
     <h2 style="font:600 22px/1.2 var(--font);margin:34px 0 0">Bildirimler</h2>
@@ -699,7 +700,7 @@ function renderSettings() {
   if (forget) forget.onclick = async () => { cfg = { repo: "", token: "", branch: "main" }; store.set("radar.cfg", cfg); await loadAll(); renderStatus(); toast("Bağlantı kaldırıldı, demo gösteriliyor."); route(); };
   $("#savesettings").onclick = async () => {
     const next = { ...S.settings, currency: $("#currency").value, max_requests_per_run: Number($("#limit").value) || 400, flight_provider: $("#provider").value,
-      train_providers: [$("#tp-db").checked && "db", $("#tp-tcdd").checked && "tcdd"].filter(Boolean),
+      train_providers: [$("#tp-rj").checked && "regiojet", $("#tp-db").checked && "db", $("#tp-tcdd").checked && "tcdd"].filter(Boolean),
       notify: { ...(S.settings.notify || {}), on_first_result: $("#n-first").checked, on_new_low: $("#n-low").checked, drop_percent: Number($("#n-drop").value) || 0, daily_summary: $("#n-daily").checked } };
     try {
       if (isDemo()) store.set("radar.demoSettings", next);

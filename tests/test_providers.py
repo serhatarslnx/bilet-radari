@@ -176,3 +176,36 @@ def test_google_not_found_retried_once(monkeypatch):
     p = gf.GoogleFlightsProvider(SETTINGS, Budget(10, (0, 0)), fx())
     assert p.search(SearchRequest("ESB", "BUD", "2027-03-04", 1, "checked", 1, "TRY")) == []
     assert calls["n"] == 2 and p.consecutive_failures == 0
+
+
+def test_regiojet_parse(monkeypatch):
+    from radar.providers.regiojet import RegioJetProvider
+
+    class R:
+        def __init__(self, js):
+            self.js = js
+
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return self.js
+
+    locations = [{"country": "Czech Republic", "cities": [{"id": 10202003, "name": "Prague", "aliases": ["Praha", "Prag"]}]},
+                 {"country": "Slovakia", "cities": [{"id": 10202001, "name": "Bratislava", "aliases": []}]}]
+    routes = {"routes": [
+        {"departureTime": "2027-03-07T05:17:00.000+01:00", "arrivalTime": "2027-03-07T09:52:00.000+01:00",
+         "vehicleTypes": ["TRAIN"], "transfersCount": 0, "freeSeatsCount": 292, "priceFrom": 11.9, "bookable": True},
+        {"departureTime": "2027-03-07T08:00:00.000+01:00", "arrivalTime": "2027-03-07T13:00:00.000+01:00",
+         "vehicleTypes": ["TRAIN", "BUS"], "transfersCount": 1, "freeSeatsCount": 10, "priceFrom": 5.0, "bookable": True},
+        {"departureTime": "2027-03-09T05:17:00.000+01:00", "arrivalTime": "2027-03-09T09:52:00.000+01:00",
+         "vehicleTypes": ["TRAIN"], "transfersCount": 0, "freeSeatsCount": 292, "priceFrom": 3.0, "bookable": True},
+    ]}
+    p = RegioJetProvider(SETTINGS, Budget(10, (0, 0)), fx())
+    monkeypatch.setattr(p.session, "get", lambda url, **k: R(locations if url.endswith("locations") else routes))
+    offers = p.search(SearchRequest("Bratislava|Bratislava", "Praha|Prag", "2027-03-07", 2, "checked", 1, "TRY"))
+    assert len(offers) == 1  # otobüslü ve başka günkü seferler elenir
+    o = offers[0]
+    assert round(o.price, 2) == round(11.9 * 2 * 44, 2)
+    assert (o.depart, o.arrive, o.duration_min, o.stops, o.carrier) == ("05:17", "09:52", 275, 0, "RegioJet")
+    assert p.search(SearchRequest("Ankara|Ankara", "Praha|Prag", "2027-03-07", 1, "none", 1, "TRY")) == []

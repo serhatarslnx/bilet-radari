@@ -15,7 +15,7 @@ DEFAULT_SETTINGS: dict = {
     "language": "en-US",
     "flight_provider": "google",  # google | serpapi
     "serpapi_fallback": True,  # Google bozulursa ve SERPAPI_KEY varsa SerpApi'ye geç
-    "train_providers": ["db", "tcdd"],
+    "train_providers": ["regiojet", "db", "tcdd"],
     "max_requests_per_run": 400,
     "request_delay_seconds": [1.5, 3.5],
     "top_n": 5,

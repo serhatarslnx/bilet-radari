@@ -11,6 +11,7 @@ from .providers.base import FX, Budget, BudgetExceeded, Provider, ProviderError,
 from .providers.db_rail import DBRailProvider
 from .providers.google_flights import GoogleFlightsProvider
 from .providers.mock import MockProvider
+from .providers.regiojet import RegioJetProvider
 from .providers.serpapi import SerpApiProvider
 from .providers.tcdd import TCDDProvider
 
@@ -43,6 +44,8 @@ class Searcher:
             self.flight = GoogleFlightsProvider(settings, self.budget, self.fx)
         self.trains = {}
         wanted = settings.get("train_providers") or []
+        if "regiojet" in wanted:
+            self.trains["regiojet"] = RegioJetProvider(settings, self.budget, self.fx)
         if "db" in wanted:
             self.trains["db"] = DBRailProvider(settings, self.budget, self.fx)
         if "tcdd" in wanted:
@@ -94,23 +97,36 @@ class Searcher:
         return offers
 
     def _train(self, trip: Trip, q: LegQuery) -> list[Offer]:
+        """Tren fiyatını uygun bütün kaynaklardan sorar, hepsinin tekliflerini birleştirir."""
         both_tr = q.from_place.country == "TR" and q.to_place.country == "TR"
-        name = "tcdd" if both_tr else "db"
-        provider = self.trains.get(name)
-        if provider is None:
-            if both_tr:
-                self.notes.add("Yurt içi tren için TCDD_TOKEN tanımlanmalı")
-            return []
         if q.from_place.country == "TR" and not both_tr and not self.mock:
             self.notes.add("Türkiye'den Avrupa'ya tren fiyatı otomatik alınamıyor (yalnızca uçak arandı)")
             return []
-        req = SearchRequest(q.from_place.rail, q.to_place.rail, q.date.isoformat(), trip.passengers, trip.bags,
-                            trip.max_stops, self.settings["currency"])
-        try:
-            return self._run(provider, req)
-        except ProviderError as e:
-            self._error(trip, q, provider.name, str(e))
-            return []
+        if both_tr:
+            names = ["tcdd"]
+            if "tcdd" not in self.trains:
+                self.notes.add("Yurt içi tren için TCDD_TOKEN tanımlanmalı")
+        else:
+            names = ["db"] if self.mock else [n for n in ("regiojet", "db") if n in self.trains]
+        offers: list[Offer] = []
+        for name in names:
+            provider = self.trains.get(name)
+            if provider is None:
+                continue
+            a, b = q.from_place.rail, q.to_place.rail
+            if name == "regiojet":  # RegioJet şehir adını hem yerel hem Türkçe adla eşleştirmeyi dener
+                a, b = f"{a}|{q.from_place.label}", f"{b}|{q.to_place.label}"
+            req = SearchRequest(a, b, q.date.isoformat(), trip.passengers, trip.bags, trip.max_stops,
+                                self.settings["currency"])
+            try:
+                offers += self._run(provider, req)
+            except ProviderError as e:
+                if getattr(provider, "blocked", False):
+                    self.notes.add(f"{provider.name.upper()} bu sunucudan gelen istekleri engelliyor; "
+                                   "o kaynağın tren fiyatları alınamadı")
+                else:
+                    self._error(trip, q, provider.name, str(e))
+        return offers
 
     def _error(self, trip: Trip, q: LegQuery, provider: str, msg: str):
         msg = msg.strip().splitlines()[0][:240] if msg.strip() else "bilinmeyen hata"
