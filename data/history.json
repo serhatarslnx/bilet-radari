@@ -12,15 +12,27 @@
   "last_notified_price": 7985.0
  },
  "prag-8l3q": {
-  "fingerprint": "84a52fc1ecfa",
+  "fingerprint": "716cf5995ab0",
   "points": [
    {
     "t": "2026-12-12",
-    "p": 13326.0
+    "p": 10786.0
    }
   ],
-  "all_time_low": 13326.0,
-  "last_price": 13326.0,
-  "last_notified_price": 13326.0
+  "all_time_low": 10786.0,
+  "last_price": 10786.0,
+  "last_notified_price": 10786.0
+ },
+ "prag-budapeste-bratislava-pmxc": {
+  "fingerprint": "19058dfb803f",
+  "points": [
+   {
+    "t": "2026-12-12",
+    "p": 16351.0
+   }
+  ],
+  "all_time_low": 16351.0,
+  "last_price": 16351.0,
+  "last_notified_price": 16351.0
  }
 }
