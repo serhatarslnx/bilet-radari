@@ -1,1 +1,13 @@
-{}
+{
+ "budapeste-mart": {
+  "fingerprint": "e39906cf5657",
+  "points": [
+   {
+    "t": "2026-12-12",
+    "p": 7985.0
+   }
+  ],
+  "all_time_low": 7985.0,
+  "last_price": 7985.0
+ }
+}
