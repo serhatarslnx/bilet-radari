@@ -1,0 +1,12 @@
+{
+  "name": "Bağlama Çalıştırıcı",
+  "short_name": "Bağlama",
+  "description": "Bağlamanı dinler, hatalarını kaydeder, parçayı aşama aşama çalıştırır.",
+  "lang": "tr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#1b1410",
+  "theme_color": "#1b1410",
+  "icons": [{"src": "icon.svg", "sizes": "any", "type": "image/svg+xml"}]
+}

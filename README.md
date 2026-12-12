@@ -123,6 +123,10 @@ Sonuçlar `data/results.json` dosyasına yazılır. Bildirim için yukarıdaki d
 - **Actions sonuçları kaydedemiyor (push hatası):** Deponun **Settings → Actions → General → Workflow permissions** ayarını **Read and write permissions** yap.
 - **Zamanlanmış tarama durdu:** GitHub, 60 gün boyunca hiç commit almayan açık depolarda zamanlanmış görevleri kapatır. Radar her gün sonuç commit'lediği için normalde olmaz. Olursa Actions sekmesinden yeniden etkinleştir.
 
+## Bağlama Çalıştırıcı (ek uygulama)
+
+`docs/baglama/` klasöründe ayrı bir uygulama vardır. Bilet radarından bağımsız çalışır ve `https://KULLANICI-ADIN.github.io/bilet-radari/baglama/` adresinde açılır. Bağlamanı mikrofondan dinler, basman gereken perdeyi sap üzerinde gösterir ve yanlış bastığın notaları hata defterine yazar. Parçayı önce küçük parçalara, sonra büyük parçalara, en son tamamına bölerek çalıştırır. İsteğe bağlı Claude API anahtarıyla tempoyu web'den araştırır, notayı uygulamanın biçimine çevirir ve hatalarına göre öneri verir. Kullanımı uygulamanın içindeki "Nasıl kullanılır?" bölümünde anlatılır.
+
 ## Dosyalar
 
 - `config/trips.json`: seyahatlerin (arayüz yazar)
