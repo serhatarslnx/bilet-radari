@@ -112,3 +112,10 @@ def test_stays_from_best_option():
     stays = H.stays_for(trip, option)
     assert [(s["city"], s["checkin"], s["checkout"], s["nights"]) for s in stays] == [
         ("Budapest", "2027-03-04", "2027-03-07", 3), ("Praha", "2027-03-07", "2027-03-09", 2)]
+
+
+def test_dorm_only_rates_are_skipped():
+    rooms = [["Bed in 8-Bed Mixed Dormitory", [], [rate(1, 20, 23, False)]]]
+    data = [[None, None, None, None, None, None, [None, None, [None, None, [["Hostelworld"], *([None] * 6), rooms]]]]]
+    d = H.parse_entity(page({"ds:1": data}), adults=1)
+    assert d["rates"] == 0 and d["skipped_rooms"] == 1 and d["price_room_only"] is None

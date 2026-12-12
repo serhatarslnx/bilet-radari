@@ -222,7 +222,7 @@ def hotel_stage(trips: list[Trip], out_trips: list[dict], cache: dict, settings:
     taramada aranır. Bir çalışmada en fazla birkaç şehir/tarih aranır ki tarama uzamasın.
     Dönen değer: aranan şehir/tarih sayısı."""
     cfg = {**hotel_mod.DEFAULTS, **(settings.get("hotels") or {})}
-    cfg_fp = "|".join(str(cfg[k]) for k in ("count", "min_score", "max_eur", "max_eur_ext"))
+    cfg_fp = "|".join([str(hotel_mod.ALGO_VERSION)] + [str(cfg[k]) for k in ("count", "min_score", "max_eur", "max_eur_ext")])
     stays = cache.setdefault("stays", {})
     by_id = {t.id: t for t in trips}
     needed: dict[str, dict] = {}
@@ -299,6 +299,8 @@ def main(argv=None):
     ap.add_argument("-v", "--verbose", action="store_true")
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.DEBUG if a.verbose else logging.INFO, format="%(levelname)s %(message)s")
+    for noisy in ("primp", "rquest", "urllib3"):  # her isteği yazan kütüphane kayıtlarını kıs
+        logging.getLogger(noisy).setLevel(logging.WARNING)
     res = run(Path(a.root), a.trip or None, a.mock, not a.no_notify, a.scheduled, a.changed_only)
     if res is None:
         print("Taranacak seyahat yok, tarama yapılmadı.")

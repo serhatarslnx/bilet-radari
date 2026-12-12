@@ -38,6 +38,8 @@ QUERIES = (
     "4 star hotels in {c}",
 )
 
+ALGO_VERSION = 2  # seçim kuralları değişince kayıtlı listeler yenilensin
+
 DEFAULTS = {
     "enabled": True,
     "count": 20,           # her durak için öneri sayısı
@@ -61,7 +63,17 @@ TOPICS_TR = {
     "Transit": "ulaşım", "Airport shuttle": "havalimanı servisi", "Kid-friendliness": "çocuk dostu",
     "Safety": "güvenlik", "Noise": "gürültü", "Comfort": "konfor", "Amenities": "olanaklar",
     "Pet-friendliness": "evcil hayvan", "Beach": "plaj", "Sightseeing": "gezilecek yerler",
+    "Public transit": "toplu taşıma", "Bar or lounge": "bar", "Bathroom and toiletries": "banyo",
+    "Room amenities": "oda olanakları", "Air conditioning": "klima", "Food and beverage": "yiyecek-içecek",
+    "Room entertainment": "odadaki TV ve eğlence", "Family friendly": "aile dostu", "Heating": "ısıtma",
+    "Elevator": "asansör", "Check-in": "giriş işlemleri", "Housekeeping": "oda temizliği", "Beds": "yataklar",
+    "Hot water": "sıcak su", "Views": "manzara", "View": "manzara", "Price": "fiyat", "Shopping": "alışveriş",
 }
+TOPICS_TR_LOWER = {k.lower(): v for k, v in TOPICS_TR.items()}
+
+
+def topic_tr(name: str) -> str:
+    return TOPICS_TR_LOWER.get(name.lower(), name.lower())
 
 STATION_WORDS = ("subway", "metro", "train", "rail", "light rail", "underground", "s-bahn", "u-bahn")
 
@@ -260,16 +272,19 @@ def _is_rate(r) -> bool:
             and isinstance(r[1][0], int) and not isinstance(r[1][0], bool))
 
 
-def _rates(data, adults: int) -> list[dict]:
+def _rates(data, adults: int, skipped: list | None = None) -> list[dict]:
     """Otel sayfasındaki oda fiyatları: [{room, nightly, breakfast, guests}].
 
-    Yatakhane, ortak banyolu oda gibi seçenekler elenir; kişi sayısından küçük odalar alınmaz."""
+    Yatakhane, ortak banyolu oda gibi seçenekler elenir (adları `skipped` listesine eklenir);
+    kişi sayısından küçük odalar alınmaz."""
     out = []
     for room in _lists(data):
         if not (len(room) > 2 and isinstance(room[0], str) and isinstance(room[2], list) and room[2]
                 and all(_is_rate(r) for r in room[2])):
             continue
         if BAD_ROOM.search(room[0]):
+            if skipped is not None:
+                skipped.append(room[0])
             continue
         for r in room[2]:
             if r[1][0] < adults:
@@ -314,7 +329,8 @@ def _amenity_items(page: str) -> list[tuple[str, bool]]:
 def parse_entity(page: str, adults: int) -> dict:
     blocks = ds_blocks(page)
     data = blocks.get("ds:1") or blocks
-    rates = _rates(data, adults)
+    skipped: list[str] = []
+    rates = _rates(data, adults, skipped)
     items = _amenity_items(page)
     names = {t.lower(): ok for t, ok in items}
     private = None
@@ -333,6 +349,7 @@ def parse_entity(page: str, adults: int) -> dict:
         "price_breakfast": min(incl) if incl else None,
         "price_room_only": min(excl) if excl else None,
         "rates": len(rates),
+        "skipped_rooms": len(skipped),
         "highlights": _highlights(data),
         **near,
     }
@@ -347,10 +364,10 @@ def review_summary(h: dict) -> str:
     parts = []
     if liked:
         parts.append("Beğenilen: " + ", ".join(
-            f"{TOPICS_TR.get(t['name'], t['name'].lower())} (%{round(100 * t['pos'] / t['total'])} olumlu)" for t in liked))
+            f"{topic_tr(t['name'])} (%{round(100 * t['pos'] / t['total'])} olumlu)" for t in liked))
     if weak:
         parts.append("Şikâyet: " + ", ".join(
-            f"{TOPICS_TR.get(t['name'], t['name'].lower())} (%{round(100 * t['neg'] / t['total'])} olumsuz)" for t in weak))
+            f"{topic_tr(t['name'])} (%{round(100 * t['neg'] / t['total'])} olumsuz)" for t in weak))
     elif topics:
         parts.append("Belirgin bir şikâyet konusu yok")
     return ". ".join(parts) + ("." if parts else "")
@@ -452,16 +469,17 @@ class HotelSearch:
 
         # sayfasını açarak doğrula: önce istasyona yakın ve ucuz olanlar
         order = sorted(within, key=lambda h: (not (near_rail(h) or (h.get("transit_score") or 0) >= 4.5), h["nightly"]))
-        chosen, checked, rejected = [], 0, {"shared_bath": 0, "no_rate": 0}
+        verified, unknown, checked, rejected = [], [], 0, {"shared_bath": 0, "no_rate": 0}
         for h in order:
-            if len(chosen) >= count or checked >= int(self.cfg["max_details"]):
+            # özel banyosu teyitli otel sayısı yetene kadar ya da sayfa sınırına kadar bak
+            if len(verified) >= count or checked >= int(self.cfg["max_details"]):
                 break
             page = self._get(ENTITY_URL + h["token"], {"hl": "en-US", "gl": self.gl, "ts": ts}, "AF_initDataCallback")
             checked += 1
             if page:
                 d = parse_entity(page, adults)
-                if d["private_bath"] is False:
-                    rejected["shared_bath"] += 1
+                if d["private_bath"] is False or (not d["rates"] and d["skipped_rooms"]):
+                    rejected["shared_bath"] += 1  # ortak banyo ya da yalnızca yatakhane/ortak banyolu oda fiyatı var
                     continue
                 if d["stations"]:
                     h["stations"] = d["stations"]
@@ -479,7 +497,9 @@ class HotelSearch:
             if h["low"] > limit * 1.1:
                 rejected["no_rate"] += 1
                 continue
-            chosen.append(h)
+            (verified if h.get("private_bath") else unknown).append(h)
+        # önce özel banyosu teyitli olanlar; yetmezse banyo bilgisi olmayan oteller
+        chosen = verified[:count] + unknown[:max(0, count - len(verified))]
 
         out = []
         for h in sorted(chosen, key=lambda h: (h["low"], h["name"])):

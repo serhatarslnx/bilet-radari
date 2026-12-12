@@ -411,6 +411,8 @@ const HL_WORDS = { service: "hizmet", breakfast: "kahvaltı", "breakfast buffet"
   room: "oda", rooms: "odalar", cleanliness: "temizlik", "room service": "oda servisi", restaurant: "restoran", view: "manzara",
   "fitness center": "spor salonu", pool: "havuz", value: "fiyat/performans", bathroom: "banyo", comfort: "konfor" };
 function hlTitle(s) {
+  const m = s.match(/^Guests mentioned [“"](.+)[”"] (\d+) times$/i);
+  if (m) return `Misafirler “${m[1]}” sözünü ${m[2]} kez geçirmiş`;
   for (const [re, tr] of HL_START) if (re.test(s)) { const rest = s.replace(re, ""); return tr + (HL_WORDS[rest.toLowerCase()] || rest); }
   return s;
 }
@@ -426,7 +428,7 @@ function hotelHtml(h, nights, rate) {
   const station = st ? `${esc(st.name)} (${esc(STATION_TYPE[st.type] || String(st.type || "durak").toLocaleLowerCase("tr"))}), ${st.walk} dk yürüme` : "Yakın durak bilgisi yok";
   const ap = h.airport;
   const air = ap && (ap.transit || ap.taxi) ? `Havalimanından ${[ap.transit && `toplu taşımayla ${ap.transit} dk`, ap.taxi && `taksiyle ${ap.taxi} dk`].filter(Boolean).join(", ")}` : "";
-  const bath = h.private_bath ? "Özel banyolu oda" : "Otel odası, Google'da banyo bilgisi yok";
+  const bath = h.private_bath ? "Özel banyolu oda" : "Banyo bilgisi Google'da yok";
   const quotes = (h.highlights || []).filter((x) => x.quote);
   return `<li class="hotel${h.near_rail ? " near" : ""}">
     <div class="hn"><a href="${esc(h.link)}" target="_blank" rel="noopener">${esc(h.name)}</a></div>
@@ -450,7 +452,7 @@ function hotelsHtml(t, r) {
   const rate = S.results?.eur_rate;
   const hc = { min_score: 80, max_eur: 150, max_eur_ext: 200, count: 20, ...(S.settings.hotels || {}) };
   let html = `<section class="hotels"><h3>Oteller</h3>
-    <p>En uygun seçeneğin tarihleriyle. Fiyatlar gecelik, vergiler dahil, ${s.adults || 1} kişilik oda. Puanı ${hc.min_score}/100 ve üzeri, özel banyolu oteller; metro ya da tren istasyonuna yakın olanlar öncelikli, ucuzdan pahalıya.</p>`;
+    <p>En uygun seçeneğin tarihleriyle. Fiyatlar gecelik, vergiler dahil, ${s.adults || 1} kişilik oda. Puanı ${hc.min_score}/100 ve üzeri oteller; özel banyosu teyitli olanlar ve metro ya da tren istasyonuna yakın olanlar öncelikli, liste ucuzdan pahalıya.</p>`;
   if (stays.length > 1) html += `<div class="seg htabs" role="group" aria-label="Durak">${stays.map((x, i) => `<button type="button" data-htab="${i}" aria-pressed="${i === sel}">${esc(x.label)}</button>`).join("")}</div>`;
   html += `<p class="hwhen"><b>${esc(s.label)}</b>, ${fmtRange(s.checkin, s.checkout)}, ${s.nights} gece</p>`;
   if (!e) html += `<p class="banner">Bu durak için otel araması sırada, bir sonraki taramada gelir.</p>`;

@@ -11,6 +11,10 @@ on:
         description: "Yalnızca bu seyahati tara (id). Boş bırakılırsa hepsi taranır."
         required: false
         default: ""
+      mode:
+        description: "scheduled: zamanlanmış çalışma gibi davran (dış zamanlayıcılar için)"
+        required: false
+        default: ""
   push:
     branches: [main]
     paths: ["config/**"]    # uygulamadan seyahat kaydedilince tarama kendiliğinden başlar
@@ -57,8 +61,10 @@ jobs:
           TCDD_TOKEN: ${{ secrets.TCDD_TOKEN }}
           APP_URL: ${{ vars.APP_URL }}
           TRIP: ${{ github.event.inputs.trip }}
+          MODE: ${{ github.event.inputs.mode }}
         run: |
           export APP_URL="${APP_URL:-https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/}"
+          [ "${MODE:-}" = "scheduled" ] && GITHUB_EVENT_NAME=schedule
           case "$GITHUB_EVENT_NAME" in
             schedule) python -m radar --scheduled ;;            # sırası gelenler + yeni/değişenler
             push)     python -m radar --changed-only ;;         # kayıt sonrası: yalnızca yeni/değişenler
