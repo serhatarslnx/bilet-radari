@@ -15,7 +15,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<
 
 /* ======================= Ayarlar ======================= */
 const DEFAULTS = { apiKey: "", model: "claude-opus-5-5", offset: -1200, tol: 35, octFree: true, gate: 0.01, latency: 80,
-  passAcc: 90, passCount: 2, neck: "uzun", duzen: "baglama", dem: true, fill: false, verify: true, akort: "Do-Fa-Sib" };
+  passAcc: 90, passCount: 2, neck: "uzun", duzen: "baglama", dem: true, fill: false, verify: true, akort: "Do-Fa-Sib", uclu: "duu", tzSheet: false };
 let S = { ...DEFAULTS, ...LS.get("settings", {}) };
 const saveSettings = () => LS.set("settings", S);
 
@@ -85,12 +85,13 @@ function parseSong(text) {
     }
     const h = line.match(/^#{1,3}\s*(.+)$/);
     if (h) { sec = { name: h[1].trim(), lines: [] }; sections.push(sec); return; }
-    const m = line.match(/^(başlık|baslik|title|tempo|usul|ölçü|olcu|tempokaynak|kaynak|derleyen|notaya alan|notalayan|söz-müzik|söz müzik|söz\/müzik|sanatçı|sanatci|besteci|yöre|yore|düzen|duzen|akort)\s*:\s*(.*)$/i);
+    const m = line.match(/^(başlık|baslik|title|tempo|usul|ölçü|olcu|tempokaynak|kaynak|derleyen|notaya alan|notalayan|söz-müzik|söz müzik|söz\/müzik|sanatçı|sanatci|besteci|yöre|yore|düzen|duzen|akort|üçlü|uclu)\s*:\s*(.*)$/i);
     if (m) {
       const k = m[1].toLocaleLowerCase("tr");
       const v = m[2].trim();
       if (k.startsWith("ba") || k === "title") meta.title = v;
       else if (k === "düzen" || k === "duzen") { const d = v.toLocaleLowerCase("tr"); meta.duzen = /kara|bozuk/.test(d) ? "bozuk" : /ba[gğ]lama|normal/.test(d) ? "baglama" : ""; }
+      else if (k === "üçlü" || k === "uclu") meta.uclu = /↓\s*↓|d\s*d|2\s*aşağı/i.test(v) ? "ddu" : "duu";
       else if (k === "akort") { meta.akort = v; meta.akortOffset = akortOffset(v); }
       else if (k === "tempo") { const n = parseFloat(v); if (n > 0) meta.tempo = n; }
       else if (k === "tempokaynak") meta.tempoSource = v;
@@ -209,16 +210,79 @@ function chooseString(c) {
 }
 /** her notaya tel, perde, parmak (öneri) ve tezene yönü ekler */
 const FNAME = ["0 (boş)", "1 işaret", "2 orta", "3 yüzük", "4 serçe", "5 başparmak"];
+/* ======================= Tezene motoru =======================
+ * Kaynak: Benli (2023), "Bağlama öğretiminde ve icrasında tezene kalıplarının sistematiği",
+ * Rast Müzikoloji Dergisi 11(3) 363-394 — Tablo 3-11 ve Figür 1.
+ * - Vuruş içinde ikili bölünme: tezene birimi ızgarasında çift konum ↓, tek konum ↑
+ *   (♪♬ = ↓ ↓↑, ♬♪ = ↓↑ ↓, ♬♬ = ↓↑↓↑, senkop ♬♪♬ = ↓ ↑ ↑, ♪.♬ = ↓ ↑, ♬♪. = ↓ ↑).
+ * - Üçlü yapı (üçleme, 6/8-9/8-12/8 ve aksakların 3'lü grupları): ↓ ↑ ↑.
+ *   Grup içinde onaltılık varsa her sekizlik başı ↓, araları ↑; onaltılıktan sonraki sekizlik ↓.
+ * - Es sonrası tezene baştan (↓) başlar. Vuruş başındaki sekizlik esten sonra gelen üç sekizlik
+ *   ("es + üçlü") normalde 1 aşağı 2 yukarı (↓ ↑ ↑) çalınır; bazı parçalarda 2 aşağı 1 yukarı (↓ ↓ ↑).
+ *   Bu tercih Ayarlar'dan ya da parçaya "Üçlü: ↓↓↑" başlığıyla verilir.
+ */
+function usulGroups(U, usulText) {
+  const m = String(usulText || "").match(/\(([\d+\s]+)\)|(\d+(?:\s*\+\s*\d+)+)/);
+  let parts = m ? (m[1] || m[2]).split("+").map((x) => +x.trim()).filter(Boolean) : null;
+  if (U.den === 8) {
+    if (!parts || parts.reduce((a, b) => a + b, 0) !== U.num)
+      parts = { 2: [2], 3: [3], 4: [2, 2], 5: [2, 3], 6: [3, 3], 7: [2, 2, 3], 8: [3, 2, 3], 9: [2, 2, 2, 3], 10: [3, 2, 2, 3], 12: [3, 3, 3, 3] }[U.num]
+        || Array.from({ length: Math.ceil(U.num / 2) }, (_, k) => (k * 2 + 2 <= U.num ? 2 : 1));
+    let t = 0; return parts.map((p) => { const g = { start: t, len: p / 2, tern: p === 3 }; t += p / 2; return g; });
+  }
+  const q = 4 / U.den; // dörtlük cinsinden bir usul zamanı
+  return Array.from({ length: U.num }, (_, k) => ({ start: k * q, len: q, tern: false }));
+}
+const isTrip = (d) => Math.abs(d * 3 - Math.round(d * 3)) < 0.02 && Math.abs(d * 4 - Math.round(d * 4)) > 0.02;
+function tezeneEngine(song) {
+  const N = song.notes, U = song.usul, G = usulGroups(U, song.meta.usul);
+  const pat = (song.meta.uclu || S.uclu) === "ddu" ? ["↓", "↓", "↑"] : ["↓", "↑", "↑"];
+  const bars = [0, ...song.bars];
+  const mStart = (b) => { let s0 = 0; for (const x of bars) if (x <= b + 1e-6) s0 = x; return s0; };
+  const groupOf = (b) => { const ms = mStart(b), r = b - ms; let g = G[G.length - 1]; for (const x of G) if (r >= x.start - 1e-6 && r < x.start + x.len - 1e-6) { g = x; break; } return { ...g, abs: ms + g.start }; };
+  const prevEl = (i) => { for (let j = i - 1; j >= 0; j--) if (!N[j].tied) return N[j]; return null; };
+  let forced = new Map();
+  // es + üçlü: vuruş başında sekizlik es, ardından üç ardışık sekizlik
+  N.forEach((n, i) => {
+    if (n.c != null || Math.abs(n.dur - 0.5) > 0.01) return;
+    const g = groupOf(n.beat); if (g.tern || Math.abs(n.beat - g.abs) > 0.01) return;
+    const t = [N[i + 1], N[i + 2], N[i + 3]];
+    if (t.every((x) => x && x.c != null && !x.tied && Math.abs(x.dur - 0.5) < 0.01)) t.forEach((x, k) => forced.set(x, pat[k]));
+  });
+  N.forEach((n, i) => {
+    n.tez = "↓";
+    if (n.c == null || n.tied) return;
+    if (forced.has(n)) { n.tez = forced.get(n); return; }
+    const g = groupOf(n.beat), pos = n.beat - g.abs, prev = prevEl(i);
+    const afterRest = prev && prev.c == null && pos > 0.01;
+    if (isTrip(n.dur)) { const k = Math.round(pos / n.dur) % 3; n.tez = pat[k] || "↓"; return; }
+    if (afterRest) { n.tez = "↓"; return; } // es sonrası tezene baştan
+    const inG = N.filter((x) => !x.tied && x.beat >= g.abs - 1e-6 && x.beat < g.abs + g.len - 1e-6);
+    const has16 = (a, b) => inG.some((x) => { const r = x.beat - g.abs; return r > a + 0.01 && r < b - 0.01 && Math.abs((r * 4) % 2 - 1) < 0.05; });
+    if (!g.tern) {
+      const offs = inG.map((x) => x.beat - g.abs);
+      const u = offs.some((r) => Math.abs(r * 4 - Math.round(r * 4)) < 0.02 && Math.round(r * 4) % 2 === 1) || inG.some((x) => x.dur < 0.49 && !isTrip(x.dur)) ? 0.25 : 0.5;
+      if (inG.length === 1 && pos < 0.01) { // vuruşta tek nota: 3/4'te ↓ ↑ ↑ (Benli, Tablo 4), diğerlerinde ↓
+        n.tez = U.num === 3 && U.den === 4 && n.dur >= 0.99 ? ["↓", "↑", "↑"][Math.round((n.beat - mStart(n.beat)) / g.len) % 3] : "↓"; return; }
+      const k = Math.round(pos / u);
+      n.tez = k % 2 === 0 ? "↓" : "↑";
+      return;
+    }
+    // üçlü grup (3 sekizlik)
+    const j = Math.floor(pos / 0.5 + 1e-6), off = pos - j * 0.5;
+    if (off > 0.01) { n.tez = "↑"; return; }
+    if (j === 0) { n.tez = "↓"; return; }
+    n.tez = has16((j - 1) * 0.5, j * 0.5 + 0.001) || (prev && prev.tez === "↑" && prev.dur < 0.49) ? "↓" : "↑";
+  });
+  if (S.tzSheet) N.forEach((n) => { if (n.tz && n.c != null) n.tez = n.tz; }); // notadaki oklar (isteğe bağlı)
+}
 function annotate(song) {
+  tezeneEngine(song);
   let base = 90, lastS = 2;
   song.notes.forEach((n, i) => {
     // bağlı notaların toplam süresi
     if (!n.tied) { let d = n.dur, j = i; while (song.notes[j]?.tie && song.notes[j + 1]?.tied) { d += song.notes[j + 1].dur; j++; } n.full = d; }
     else n.full = 0;
-    const fr = ((n.beat % 1) + 1) % 1;
-    if (Math.abs(fr * 4 - Math.round(fr * 4)) < 0.02) n.tez = Math.round(fr * 4) % 2 === 0 ? "↓" : "↑";
-    else { const k = Math.round(fr * 3); n.tez = k === 1 ? "↑" : "↓"; } // üçleme
-    if (n.tz) n.tez = n.tz; // notada yazılı tezene
     if (n.c == null) return;
     const s = n.fing === 5 ? 0 : n.fing === 0 && n.c >= -10 ? 2 : chooseString(n.c); // 5 = başparmakla üst tel
     const p = fretOn(s, n.c);
@@ -1104,7 +1168,8 @@ const FORMAT_DOC = `UYGULAMANIN NOTA BİÇİMİ
 - Es: -:1 (dörtlük es), -:1/2 (sekizlik es).
 - Ölçü çizgisi: her ölçünün sonuna | konur.
 - Söz: nota satırının hemen altına ">" ile başlayan satıra, satırdaki her nota için bir hece yazılır (eslere hece verilmez, bağın devamına verilmez). Hecesi olmayan nota için _ yazılır. Ör: "> Sa na bir _ gün ol sun"
-- Parmak ve tezene (notada yazılıysa MUTLAKA aktar): sürenin ardından @ + parmak numarası + tezene yönü. d = ↓ (üstten alta), u = ↑ (alttan üste).
+- Tezeneyi uygulama kurallara göre kendisi hesaplar (vuruş başı ↓, ara zaman ↑, senkop ↓↑↑, üçlüler ↓↑↑, es sonrası ↓). Tezeneyi yalnız notada basılıysa aktar.
+- Parmak (notada yazılıysa MUTLAKA aktar): sürenin ardından @ + parmak numarası (+ varsa tezene yönü). d = ↓ (üstten alta), u = ↑ (alttan üste).
   Parmak: 0 boş tel, 1 işaret, 2 orta, 3 yüzük, 4 serçe, 5 başparmak (üst teldeki nota). Ör: Fa5:1/2@4u  Sib4:1/2@5d  La4:1@0d
   Yalnız tezene yazılıysa: Re5:1@d ; bağ varsa ~ en sona: Re5:1@2d~
 - Düzen ve akort notada yazılıysa başlık olarak ekle: "Düzen: Kara" (kara/bozuk düzen) ya da "Düzen: Bağlama"; "Akort: Do-Fa-Sib" (alt-orta-üst telin gerçek sesleri; yazı yine alt tel boşu = La4 olacak şekilde).
@@ -1293,14 +1358,14 @@ $("#song").onchange = (e) => { stopAll(); curId = e.target.value; loadSong(); };
 function fillSettings() {
   $("#s-offset").value = S.offset; $("#s-octfree").checked = S.octFree; $("#s-tol").value = S.tol; $("#s-gate").value = S.gate;
   $("#s-lat").value = S.latency; $("#s-pass").value = S.passAcc; $("#s-count").value = S.passCount; $("#s-key").value = S.apiKey; $("#s-model").value = S.model;
-  $("#s-neck").value = S.neck; $("#s-duzen").value = S.duzen; $("#s-dem").checked = S.dem; $("#s-fill").checked = S.fill; $("#s-verify").checked = S.verify; $("#s-akort").value = S.akort || "";
+  $("#s-neck").value = S.neck; $("#s-duzen").value = S.duzen; $("#s-dem").checked = S.dem; $("#s-fill").checked = S.fill; $("#s-verify").checked = S.verify; $("#s-akort").value = S.akort || ""; $("#s-uclu").value = S.uclu; $("#s-tzsheet").checked = S.tzSheet;
 }
 $("#btn-settings").onclick = () => { fillSettings(); $("#calib-msg").textContent = ""; $("#dlg-settings").showModal(); };
 $("#btn-s-save").onclick = () => {
   S.offset = +$("#s-offset").value || 0; S.octFree = $("#s-octfree").checked; S.tol = +$("#s-tol").value || 35; S.gate = +$("#s-gate").value;
   S.latency = +$("#s-lat").value || 0; S.passAcc = +$("#s-pass").value || 90; S.passCount = +$("#s-count").value || 1;
   S.apiKey = $("#s-key").value.trim(); S.model = $("#s-model").value.trim() || DEFAULTS.model;
-  S.neck = $("#s-neck").value; S.duzen = $("#s-duzen").value; S.dem = $("#s-dem").checked; S.fill = $("#s-fill").checked; S.verify = $("#s-verify").checked; S.akort = $("#s-akort").value.trim();
+  S.neck = $("#s-neck").value; S.duzen = $("#s-duzen").value; S.dem = $("#s-dem").checked; S.fill = $("#s-fill").checked; S.verify = $("#s-verify").checked; S.akort = $("#s-akort").value.trim(); S.uclu = $("#s-uclu").value; S.tzSheet = $("#s-tzsheet").checked;
   saveSettings(); pluckCache.clear(); $("#dlg-settings").close(); loadSong();
 };
 $("#btn-calib").onclick = startCalib;

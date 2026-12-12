@@ -118,6 +118,11 @@
   <dialog id="dlg-settings" class="dlg">
     <form method="dialog" class="dlg-in">
       <div class="row"><h3>Ayarlar</h3><span class="spacer"></span><button class="btn ghost" value="close">Kapat</button></div>
+      <fieldset><legend>Tezene</legend>
+        <label>Es sonrası üç sekizlik ve üçlemeler <select id="s-uclu"><option value="duu">1 aşağı 2 yukarı (↓ ↑ ↑)</option><option value="ddu">2 aşağı 1 yukarı (↓ ↓ ↑)</option></select></label>
+        <label class="chk"><input type="checkbox" id="s-tzsheet"> Notada yazılı tezene oklarını kullan (kapalıyken kurallara göre hesaplanır)</label>
+        <p class="hint">Kurallar: vuruş başı ↓, ara zaman ↑; senkop (♬♪♬) ↓↑↑; üçlü gruplar ↓↑↑; es sonrası ↓ ile başlanır. Parçaya özel: <code>Üçlü: ↓↓↑</code> başlığı. Tek nota için: <code>Re5:1/2@2d</code> (oklar açıkken).</p>
+      </fieldset>
       <fieldset><legend>Akort</legend>
         <label>Sap <select id="s-neck"><option value="uzun">Uzun sap (24 perde)</option><option value="kisa">Kısa sap (20 perde)</option></select></label>
         <label>Düzen <select id="s-duzen"><option value="baglama">Bağlama düzeni (üst Re · orta Sol · alt La)</option><option value="bozuk">Bozuk / kara düzen (üst Sol · orta Re · alt La)</option></select></label>
