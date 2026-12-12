@@ -128,10 +128,29 @@ async function loadPlaces() {
   return S.places;
 }
 
-async function saveTrips(message) {
-  if (isDemo()) { store.set("radar.demoTrips", S.trips); return; }
-  S.tripsSha = await gh.put("config/trips.json", { version: 1, trips: S.trips }, S.tripsSha, message);
-  setTimeout(pollRun, 6000);
+/* Yazma işlemleri sıraya alınır: art arda yapılan kayıtlar birbirini beklemeden çakışmaz.
+   Depodaki dosya bu arada değişmişse (409) güncel sürümü alıp bir kez daha yazar. */
+let writeChain = Promise.resolve();
+function queued(fn) {
+  const p = writeChain.then(fn, fn);
+  writeChain = p.catch(() => {});
+  return p;
+}
+async function putWithRetry(path, obj, shaKey, message) {
+  try {
+    S[shaKey] = await gh.put(path, obj, S[shaKey], message);
+  } catch (e) {
+    if (![409, 422].includes(e.status)) throw e;
+    S[shaKey] = (await gh.getJson(path).catch(() => ({ sha: null }))).sha;
+    S[shaKey] = await gh.put(path, obj, S[shaKey], message);
+  }
+}
+function saveTrips(message) {
+  if (isDemo()) { store.set("radar.demoTrips", S.trips); return Promise.resolve(); }
+  return queued(async () => {
+    await putWithRetry("config/trips.json", { version: 1, trips: S.trips }, "tripsSha", message);
+    setTimeout(pollRun, 6000);
+  });
 }
 
 /* ---------- tarama durumu ---------- */
@@ -359,7 +378,7 @@ function renderDetail(id) {
   $("#scan").onclick = async (ev) => {
     if (isDemo()) { toast("Demo modunda tarama yapılamaz. Önce Ayarlar'dan depoyu bağla.", true); return; }
     ev.target.disabled = true;
-    try { await gh.dispatch(t.id); toast("Tarama başlatıldı. Birkaç dakika sürer."); setTimeout(pollRun, 5000); }
+    try { await queued(() => gh.dispatch(t.id)); toast("Tarama sıraya alındı. Önündeki taramalar bitince başlar."); setTimeout(pollRun, 5000); }
     catch (e) { toast(e.message, true); }
     ev.target.disabled = false;
   };
@@ -569,7 +588,7 @@ function renderEdit(id) {
     try {
       await saveTrips(`${existing ? "Seyahat güncellendi" : "Yeni seyahat"}: ${clean.name}`);
       draft = null;
-      toast(isDemo() ? "Bu cihazda kaydedildi (demo)." : "Kaydedildi. Tarama birkaç dakika içinde başlar.");
+      toast(isDemo() ? "Bu cihazda kaydedildi (demo)." : "Kaydedildi. Tarama sıraya alındı.");
       location.hash = `#/trip/${encodeURIComponent(clean.id)}`;
     } catch (err) { S.trips = before; btn.disabled = false; toast(err.message, true); }
   });
@@ -684,7 +703,7 @@ function renderSettings() {
       notify: { ...(S.settings.notify || {}), on_first_result: $("#n-first").checked, on_new_low: $("#n-low").checked, drop_percent: Number($("#n-drop").value) || 0, daily_summary: $("#n-daily").checked } };
     try {
       if (isDemo()) store.set("radar.demoSettings", next);
-      else S.settingsSha = await gh.put("config/settings.json", next, S.settingsSha, "Tarama ayarları güncellendi");
+      else await queued(() => putWithRetry("config/settings.json", next, "settingsSha", "Tarama ayarları güncellendi"));
       S.settings = next; toast("Ayarlar kaydedildi.");
     } catch (e) { toast(e.message, true); }
   };

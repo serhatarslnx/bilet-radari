@@ -18,9 +18,11 @@ on:
 permissions:
   contents: write
 
+# Taramalar sırayla çalışır: yeni gelen tarama öncekini iptal etmez, kuyrukta bekler (en fazla 100).
 concurrency:
   group: radar
   cancel-in-progress: false
+  queue: max
 
 jobs:
   scan:
@@ -57,11 +59,11 @@ jobs:
           TRIP: ${{ github.event.inputs.trip }}
         run: |
           export APP_URL="${APP_URL:-https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/}"
-          if [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
-            python -m radar --scheduled
-          else
-            python -m radar --trip "${TRIP:-}"
-          fi
+          case "$GITHUB_EVENT_NAME" in
+            schedule) python -m radar --scheduled ;;            # sırası gelenler + yeni/değişenler
+            push)     python -m radar --changed-only ;;         # kayıt sonrası: yalnızca yeni/değişenler
+            *)        python -m radar --trip "${TRIP:-}" ;;     # elle: seçilen seyahat (boşsa hepsi)
+          esac
 
       - name: Sonuçları kaydet
         if: always()

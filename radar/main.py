@@ -55,15 +55,33 @@ def is_due(trip: Trip, prev: dict | None, now: datetime, daily_hour: int) -> boo
     return now.hour >= daily_hour and last.date() < now.date()
 
 
+SETTINGS_AFFECTING_RESULTS = ("currency", "flight_provider", "train_providers", "top_n", "language")
+
+
+def settings_fingerprint(settings: dict) -> str:
+    import hashlib
+    relevant = {k: settings.get(k) for k in SETTINGS_AFFECTING_RESULTS}
+    return hashlib.sha1(json.dumps(relevant, sort_keys=True).encode()).hexdigest()[:12]
+
+
 def run(root: Path = ROOT, only: str | None = None, mock: bool = False, notify: bool = True,
-        scheduled: bool = False) -> dict | None:
-    """Taramayı yapar. scheduled=True ise yalnızca sırası gelen seyahatler taranır;
-    hiçbirinin sırası gelmemişse dosyalara dokunmadan None döner."""
+        scheduled: bool = False, changed_only: bool = False) -> dict | None:
+    """Taramayı yapar.
+
+    Hangi seyahatlerin taranacağı:
+      - yeni ya da tanımı değişmiş seyahatler her zaman,
+      - only verilirse o seyahat,
+      - scheduled ise sırası gelenler (saatlik/günlük),
+      - changed_only ise yalnızca yeni/değişmiş olanlar,
+      - hiçbiri verilmemişse (elle "hepsini tara") tüm aktif seyahatler.
+    Taranacak seyahat yoksa dosyalara dokunmadan None döner."""
     settings = load_settings(root)
     trips, config_errors = load_trips(root)
     now = datetime.now(TR_TZ)
     today = now.date()
     prev_results = load_json(root / "data" / "results.json", {})
+    settings_fp = settings_fingerprint(settings)
+    settings_changed = prev_results.get("settings_fingerprint") not in (None, settings_fp)
     prev_by_id = {t["id"]: t for t in prev_results.get("trips", [])}
     history = load_json(root / "data" / "history.json", {})
 
@@ -75,9 +93,17 @@ def run(root: Path = ROOT, only: str | None = None, mock: bool = False, notify: 
 
     for trip in trips:
         prev = prev_by_id.get(trip.id)
-        never = not prev or prev.get("fingerprint") != trip.fingerprint()  # yeni ya da değişmiş seyahat
-        skip = not trip.active or (only and trip.id != only and not never) or (
-            scheduled and not only and not is_due(trip, prev, now, daily_hour))
+        never = not prev or prev.get("fingerprint") != trip.fingerprint() or settings_changed
+        if not trip.active:
+            skip = True
+        elif never or (only and trip.id == only):
+            skip = False
+        elif only or changed_only:
+            skip = True
+        elif scheduled:
+            skip = not is_due(trip, prev, now, daily_hour)
+        else:
+            skip = False
         if skip:
             if trip.id in prev_by_id:
                 kept = dict(prev_by_id[trip.id])
@@ -143,12 +169,13 @@ def run(root: Path = ROOT, only: str | None = None, mock: bool = False, notify: 
                                              "channels": channels}
         out_trips.append(trip_out)
 
-    if scheduled and scanned == 0:
-        log.info("Bu saat sırası gelen seyahat yok")
+    if (scheduled or changed_only or only) and scanned == 0:
+        log.info("Taranacak seyahat yok")
         return None
 
     results = {
         "generated_at": now.isoformat(timespec="seconds"),
+        "settings_fingerprint": settings_fp,
         "currency": settings["currency"],
         "mock": mock,
         "requests": dict(searcher.provider_counts),
@@ -176,13 +203,15 @@ def main(argv=None):
     ap.add_argument("--no-notify", action="store_true", help="bildirim gönderme")
     ap.add_argument("--scheduled", action="store_true",
                     help="zamanlanmış çalışma: yalnızca sırası gelen (saatlik ya da günlük) seyahatleri tara")
+    ap.add_argument("--changed-only", action="store_true",
+                    help="yalnızca yeni ya da tanımı değişmiş seyahatleri tara (kayıt sonrası)")
     ap.add_argument("--root", default=str(ROOT), help="proje klasörü")
     ap.add_argument("-v", "--verbose", action="store_true")
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.DEBUG if a.verbose else logging.INFO, format="%(levelname)s %(message)s")
-    res = run(Path(a.root), a.trip or None, a.mock, not a.no_notify, a.scheduled)
+    res = run(Path(a.root), a.trip or None, a.mock, not a.no_notify, a.scheduled, a.changed_only)
     if res is None:
-        print("Bu saat sırası gelen seyahat yok, tarama yapılmadı.")
+        print("Taranacak seyahat yok, tarama yapılmadı.")
         return 0
     for t in res["trips"]:
         h = t.get("headline")
