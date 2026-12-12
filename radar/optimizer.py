@@ -106,7 +106,7 @@ def calendars(trip: Trip, queries: list[LegQuery], best: dict[tuple, Offer | Non
                 "prices": {},
             }
         d = q.date.isoformat()
-        cal[k]["prices"][d] = round(o.price, 2) if o else None
+        cal[k]["prices"][d] = round(o.price, 2) if o and o.provider != "none" else None  # fiyatsız tren: boş
     out = sorted(cal.values(), key=lambda c: (c["leg"], c["from"], c["to"]))
     for c in out:
         c["prices"] = dict(sorted(c["prices"].items()))
