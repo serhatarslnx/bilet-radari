@@ -71,7 +71,7 @@
       <details>
         <summary>Nasıl kullanılır?</summary>
         <ol>
-          <li><b>Ayarlar → Akort kalibrasyonu</b>: alt teli (La) boş çal. Uygulama sazının akordunu öğrenir. Hangi ahenkte çaldığın fark etmez.</li>
+          <li><b>Ayarlar → Akort kalibrasyonu</b>: alt teli (La) boş çal. Uygulama sazının akordunu öğrenir. Uzun sap bağlama için ayarlıdır (bağlama düzeni: alt La, orta Sol, üst Re). Hangi ahenkte çaldığın fark etmez.</li>
           <li><b>Parçalar</b>: notaları yaz ya da yapıştır. Her satır küçük bir parça olur, <code>## Bölüm</code> başlıkları büyük parçaları ayırır.</li>
           <li><b>Doğru icrayı dinle</b>: parçayı doğru tempoda çalar. Notalar akar, sapta basılacak perde yanar.</li>
           <li><b>Çalmaya başla</b>: <i>Bekleyen</i> modda sen doğru basana kadar bekler. <i>Tempolu</i> modda metronomla akar, zamanında basmadığın notayı kaçırılmış sayar.</li>
@@ -104,6 +104,7 @@
     <form method="dialog" class="dlg-in">
       <div class="row"><h3>Ayarlar</h3><span class="spacer"></span><button class="btn ghost" value="close">Kapat</button></div>
       <fieldset><legend>Akort</legend>
+        <label>Sap <select id="s-neck"><option value="uzun">Uzun sap (bağlama düzeni)</option><option value="kisa">Kısa sap</option></select></label>
         <div class="row wrap"><button type="button" class="btn" id="btn-calib">Kalibre et: alt teli (La) boş çal</button><span id="calib-msg" class="hint"></span></div>
         <label>Akort kayması (sent, yazılan La4'e göre) <input type="number" id="s-offset" step="1"></label>
         <label class="chk"><input type="checkbox" id="s-octfree"> Oktav farkını yok say (önerilir)</label>

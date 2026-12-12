@@ -102,3 +102,4 @@ section { background: var(--bg-2); border: 1px solid var(--line); border-radius:
   .top select { max-width: 40vw; }
   .top .btn { padding: 6px 8px; min-height: 36px; font-size: 14px; }
 }
+.dlg select { background:#120d0a; border:1px solid var(--line); border-radius:6px; padding:6px 8px; }

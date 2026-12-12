@@ -13,7 +13,7 @@ const LS = {
 
 /* ---------------- Ayarlar ---------------- */
 const DEFAULTS = { apiKey: "", model: "claude-opus-5-5", offset: -1200, tol: 35, octFree: true, gate: 0.01,
-  latency: 80, passAcc: 90, passCount: 2 };
+  latency: 80, passAcc: 90, passCount: 2, neck: "uzun" };
 let S = { ...DEFAULTS, ...LS.get("settings", {}) };
 const saveSettings = () => LS.set("settings", S);
 
@@ -128,12 +128,13 @@ function buildPlan(song) {
 /* ---------------- Bağlama sapı ---------------- */
 // Bir oktavdaki 17 perde (yaklaşık sent değerleri, bağlama perde düzeni)
 const FRETS = [0, 90, 150, 204, 294, 350, 408, 498, 588, 650, 702, 792, 850, 906, 996, 1050, 1110];
-const STRINGS = [ // bağlama düzeni (kısa sap): üst Re, orta Sol, alt La (yazılış)
+const STRINGS = [ // bağlama düzeni (uzun sap): üst Re, orta Sol, alt La (yazılış)
   { name: "Üst (Re)", c: -700 },
   { name: "Orta (Sol)", c: -200 },
   { name: "Alt (La)", c: 0 },
 ];
-const NECK_MAX = 1900; // sapta gösterilen aralık (sent)
+// sapta gösterilen aralık (sent): uzun sapta alt telde yaklaşık iki oktav, kısa sapta bir buçuk oktav
+let NECK_MAX = S.neck === "kisa" ? 1900 : 2400;
 function fretPos(c) { // nota → {s, fret, cents}
   let s = c >= 0 ? 2 : c >= -200 ? 1 : 0;
   if (c < -700) { s = 0; }
@@ -662,7 +663,12 @@ function drawNeck(top, h, W, curIdx) {
   for (let n = 1; fretCents(n) <= NECK_MAX; n++) nFrets.push(n);
   ctx.strokeStyle = "#c9b48f"; ctx.lineWidth = 1.5;
   ctx.fillStyle = "#8f7d66"; ctx.font = "10px system-ui"; ctx.textAlign = "center";
-  nFrets.forEach((n) => { const x = fx(fretCents(n)); ctx.beginPath(); ctx.moveTo(x, top + 8); ctx.lineTo(x, top + h - 20); ctx.stroke(); ctx.fillText(String(n), (x + fx(fretCents(n - 1))) / 2, top + h - 8); });
+  let lastLbl = -99;
+  nFrets.forEach((n) => {
+    const x = fx(fretCents(n)), mid = (x + fx(fretCents(n - 1))) / 2;
+    ctx.beginPath(); ctx.moveTo(x, top + 8); ctx.lineTo(x, top + h - 20); ctx.stroke();
+    if (mid - lastLbl >= 13) { ctx.fillText(String(n), mid, top + h - 8); lastLbl = mid; }
+  });
   // teller
   const sy = (s) => top + 18 + s * ((h - 44) / 2);
   STRINGS.forEach((s, i) => {
@@ -760,6 +766,7 @@ const FORMAT_DOC = `Uygulamanın nota biçimi:
 - Başlık satırları: "Başlık: ...", "Tempo: <dakikadaki vuruş sayısı>", "Usul: <ör. 4/4, 2/4, 7/8 aksak>", "TempoKaynak: <tempo nereden bulundu, kısa>".
 - "## Bölüm adı" büyük parçayı (bölümü) başlatır: giriş, nakarat, ara saz, meyan gibi.
 - Bölüm altındaki her satır, ayrı çalışılacak küçük bir parçadır (1-2 ölçülük bir cümle, 4-12 nota).
+- Çalgı uzun sap bağlama, bağlama düzeni (alt tel La, orta tel Sol, üst tel Re). Alt telde yaklaşık iki oktav çalınabilir.
 - Notalar boşlukla ayrılır: Do Re Mi Fa Sol La Si. İşaretler: # diyez, b bemol, k koma bemol (bağlamada yarım bemol perdesi, ör. Sik = Si yarım bemol, Mik), + koma diyez (ör. Fa+).
 - Oktav: isteğe bağlı rakam. La4 bağlamada alt telin boşudur (Hüseyni La), La5 bir oktav üstü. Rakam yazılmazsa bir önceki notaya en yakın oktav seçilir.
 - Süre: ":" sonrasında vuruş cinsinden (Tempo satırındaki bir vuruş = 1). Ör. Re:2, Mi:0.5, Mi:1/2. Yazılmazsa 1.
@@ -798,7 +805,7 @@ async function researchTempo(auto = false) {
   try {
     const firstNotes = sg.notes.slice(0, 24).map((n) => centsLabel(n.c, true) + ":" + n.dur).join(" ");
     const txt = await askClaude(
-      "Sen Türk halk müziği ve bağlama icrası konusunda uzman bir müzisyensin. Türkülerin usulünü ve icra temposunu güvenilir kaynaklardan (TRT repertuvarı notaları, bilinen icralar) araştırırsın. Yanıtın Türkçe olsun.",
+      "Sen Türk halk müziği ve uzun sap bağlama icrası konusunda uzman bir müzisyensin. Türkülerin usulünü ve icra temposunu güvenilir kaynaklardan (TRT repertuvarı notaları, bilinen icralar) araştırırsın. Yanıtın Türkçe olsun.",
       `"${title}" adlı parçanın doğru icra temposunu ve usulünü bul.${sg.meta.usul ? ` Metinde usul "${sg.meta.usul}" yazıyor.` : ""}\nUygulamada süreler vuruş cinsinden; ilk notalar: ${firstNotes}\nBu notalardaki 1 vuruşa karşılık gelen tempoyu (dakikada vuruş) ver. Web'de ara; TRT notası ya da bilinen kayıtlardaki temposu ile karşılaştır.\nEn sonda yalnızca şu biçimde bir JSON bloğu yaz:\n\`\`\`json\n{"bpm": 0, "usul": "", "guven": "yüksek|orta|düşük", "kaynak": "kısa kaynak açıklaması"}\n\`\`\``,
       { search: true });
     const j = JSON.parse(extractBlock(txt, "json") || "{}");
@@ -823,7 +830,7 @@ async function aiConvert() {
   const el = $("#ai-msg"); el.className = "hint"; el.textContent = "Yapay zekâ notayı düzenliyor… (gerekirse tempo için web araması yapar)";
   try {
     const txt = await askClaude(
-      "Sen bağlama öğretmeni ve Türk halk müziği notasyon uzmanısın. Verilen notayı (her türlü yazım: Türkçe nota adları, harf notası, ABC, tablatür, düz metin) uygulamanın biçimine eksiksiz ve notalara sadık kalarak çevirirsin. Nota uydurmazsın. Emin olmadığın bir yeri yorum satırıyla belirtirsin.\n\n" + FORMAT_DOC,
+      "Sen uzun sap bağlama öğretmeni ve Türk halk müziği notasyon uzmanısın. Öğrenci uzun sap bağlama (bağlama düzeni) çalıyor. Verilen notayı (her türlü yazım: Türkçe nota adları, harf notası, ABC, tablatür, düz metin) uygulamanın biçimine eksiksiz ve notalara sadık kalarak çevirirsin. Nota uydurmazsın. Emin olmadığın bir yeri yorum satırıyla belirtirsin.\n\n" + FORMAT_DOC,
       `Aşağıdaki notayı uygulama biçimine çevir.\n- Parçayı mantıklı bölümlere (## başlık) ve her bölümü 1-2 ölçülük küçük cümlelere (satırlara) böl.\n- Tempo yazılı değilse parçanın adına göre web'de ara ve doğru icra temposunu bul. TempoKaynak satırına nereden bulduğunu yaz.\n- Doğru icra için önemli yerlere kısa "// " icra notları ekle (tezene yönü, hangi telde çalınacağı, süslemeler).\nYanıtında tek bir \`\`\`baglama kod bloğu ver, ardından en fazla 3 cümlelik açıklama yaz.\n\nNOTA:\n${src}`,
       { search: true });
     const out = extractBlock(txt, "baglama");
@@ -843,7 +850,7 @@ async function coach() {
     const summary = e.map((x) => { const n = song.notes[x.i]; const l = song.lines[n?.line]; return `${l?.name || "?"} #${x.i - (l?.start ?? 0) + 1}: beklenen ${x.exp}, ${x.got ? "çalınan " + x.got + ` (${x.dc} sent)` : "çalınmadı"}, ${x.mode === "tempo" ? "tempolu" : "bekleyen"}`; }).join("\n");
     const runs = runLog().slice(0, 20).map((r) => `${r.step}: %${r.acc}, ${r.bpm} bpm, ${r.mode}`).join("\n");
     const txt = await askClaude(
-      "Sen sabırlı ve somut konuşan bir bağlama öğretmenisin. Öğrencinin hata kayıtlarına bakıp en çok işe yarayacak 3-5 öneri verirsin: hangi perdeye dikkat etmeli, hangi parmakla basmalı, tezene, yavaş çalışma, ritim. Kısa ve maddeli yaz, Türkçe.",
+      "Sen sabırlı ve somut konuşan bir uzun sap bağlama öğretmenisin. Öğrencinin hata kayıtlarına bakıp en çok işe yarayacak 3-5 öneri verirsin: hangi perdeye dikkat etmeli, hangi parmakla basmalı, tezene, yavaş çalışma, ritim. Kısa ve maddeli yaz, Türkçe.",
       `Parça: ${song.meta.title || "?"} (♩=${song.meta.tempo || "?"}, usul ${song.meta.usul || "?"})\nNota:\n${curSong().text}\n\nSon çalışmalar:\n${runs}\n\nHata kayıtları:\n${summary}`);
     box.textContent = txt.trim();
   } catch (er) { box.textContent = "Koç yanıt veremedi: " + er.message; }
@@ -885,12 +892,13 @@ $("#song").onchange = (e) => { stopAll(); curId = e.target.value; loadSong(); };
 
 function fillSettings() {
   $("#s-offset").value = S.offset; $("#s-octfree").checked = S.octFree; $("#s-tol").value = S.tol; $("#s-gate").value = S.gate;
-  $("#s-lat").value = S.latency; $("#s-pass").value = S.passAcc; $("#s-count").value = S.passCount; $("#s-key").value = S.apiKey; $("#s-model").value = S.model;
+  $("#s-lat").value = S.latency; $("#s-pass").value = S.passAcc; $("#s-count").value = S.passCount; $("#s-key").value = S.apiKey; $("#s-model").value = S.model; $("#s-neck").value = S.neck;
 }
 $("#btn-settings").onclick = () => { fillSettings(); $("#calib-msg").textContent = ""; $("#dlg-settings").showModal(); };
 $("#btn-s-save").onclick = () => {
   S.offset = +$("#s-offset").value || 0; S.octFree = $("#s-octfree").checked; S.tol = +$("#s-tol").value || 35; S.gate = +$("#s-gate").value;
   S.latency = +$("#s-lat").value || 0; S.passAcc = +$("#s-pass").value || 90; S.passCount = +$("#s-count").value || 1;
+  S.neck = $("#s-neck").value; NECK_MAX = S.neck === "kisa" ? 1900 : 2400;
   S.apiKey = $("#s-key").value.trim(); S.model = $("#s-model").value.trim() || DEFAULTS.model;
   saveSettings(); pluckCache.clear(); $("#dlg-settings").close(); renderPlan();
 };
