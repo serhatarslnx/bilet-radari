@@ -1,0 +1,153 @@
+"""Sorguları uygun sağlayıcılara dağıtır, önbelleğe alır ve hataları toplar."""
+from __future__ import annotations
+
+import os
+
+from .models import Offer, Trip
+from .planner import LegQuery
+from .providers.base import FX, Budget, BudgetExceeded, Provider, ProviderError, SearchRequest, log
+from .providers.db_rail import DBRailProvider
+from .providers.google_flights import GoogleFlightsProvider
+from .providers.mock import MockProvider
+from .providers.serpapi import SerpApiProvider
+from .providers.tcdd import TCDDProvider
+
+
+class Searcher:
+    def __init__(self, settings: dict, mock: bool = False):
+        self.settings = settings
+        self.mock = mock
+        delay = tuple(settings.get("request_delay_seconds") or (1.5, 3.5))
+        self.budget = Budget(int(settings.get("max_requests_per_run", 400)), delay)
+        self.serp_budget = Budget(int(settings.get("serpapi_max_per_run", 60)), (0.5, 1.0))
+        self.fx = FX(settings["currency"], settings.get("fx_fallback", {}))
+        self.cache: dict[tuple, list[Offer]] = {}
+        self.errors: list[dict] = []
+        self.notes: set[str] = set()
+        self.provider_counts: dict[str, int] = {}
+        self.flight_down = False
+
+        if mock:
+            self.flight = MockProvider(settings, self.budget, self.fx, mode="flight")
+            self.serp = None
+            self.trains = {"db": MockProvider(settings, self.budget, self.fx, mode="train"),
+                           "tcdd": MockProvider(settings, self.budget, self.fx, mode="train")}
+            return
+
+        self.serp = SerpApiProvider(settings, self.serp_budget, self.fx)
+        if settings.get("flight_provider") == "serpapi" and self.serp.available()[0]:
+            self.flight: Provider = self.serp
+        else:
+            self.flight = GoogleFlightsProvider(settings, self.budget, self.fx)
+        self.trains = {}
+        wanted = settings.get("train_providers") or []
+        if "db" in wanted:
+            self.trains["db"] = DBRailProvider(settings, self.budget, self.fx)
+        if "tcdd" in wanted:
+            tcdd = TCDDProvider(settings, self.budget, self.fx)
+            ok, why = tcdd.available()
+            if ok:
+                self.trains["tcdd"] = tcdd
+            else:
+                self.notes.add(f"TCDD treni atlandı: {why}")
+
+    # -- yardımcılar -------------------------------------------------------
+    def _run(self, provider: Provider, req: SearchRequest) -> list[Offer]:
+        key = (provider.name, req.origin_code, req.destination_code, req.date, req.passengers, req.bags,
+               req.max_stops, req.currency)
+        if key in self.cache:
+            return self.cache[key]
+        offers = provider.search(req)
+        self.cache[key] = offers
+        self.provider_counts[provider.name] = self.provider_counts.get(provider.name, 0) + 1
+        return offers
+
+    def _maybe_fallback(self):
+        g = self.flight
+        if (isinstance(g, GoogleFlightsProvider) and g.consecutive_failures >= 3 and self.serp
+                and self.settings.get("serpapi_fallback", True) and self.serp.available()[0]):
+            log.warning("Google Flights art arda başarısız oldu; SerpApi'ye geçiliyor")
+            self.notes.add("Google Flights yanıt vermediği için SerpApi kullanıldı (20 kg bagaj fiyata dahil değil)")
+            self.flight = self.serp
+
+    def _flight(self, trip: Trip, q: LegQuery) -> list[Offer]:
+        if not q.from_place.airports or not q.to_place.airports or self.flight_down:
+            return []
+        offers: list[Offer] = []
+        pairs = [(a, b) for a in q.from_place.airports for b in q.to_place.airports if a != b]
+        if isinstance(self.flight, SerpApiProvider):
+            pairs = [(",".join(q.from_place.airports), ",".join(q.to_place.airports))]
+        for a, b in pairs:
+            req = SearchRequest(a, b, q.date.isoformat(), trip.passengers, trip.bags, trip.max_stops,
+                                self.settings["currency"])
+            try:
+                offers += self._run(self.flight, req)
+            except ProviderError as e:
+                self._error(trip, q, self.flight.name, str(e))
+                self._maybe_fallback()
+                if getattr(self.flight, "consecutive_failures", 0) >= 8:
+                    self.flight_down = True
+                    self.notes.add("Uçuş kaynağı art arda 8 kez yanıt vermediği için uçuş taraması bu çalışmada durduruldu")
+                    break
+        return offers
+
+    def _train(self, trip: Trip, q: LegQuery) -> list[Offer]:
+        both_tr = q.from_place.country == "TR" and q.to_place.country == "TR"
+        name = "tcdd" if both_tr else "db"
+        provider = self.trains.get(name)
+        if provider is None:
+            if both_tr:
+                self.notes.add("Yurt içi tren için TCDD_TOKEN tanımlanmalı")
+            return []
+        if q.from_place.country == "TR" and not both_tr and not self.mock:
+            self.notes.add("Türkiye'den Avrupa'ya tren fiyatı otomatik alınamıyor (yalnızca uçak arandı)")
+            return []
+        req = SearchRequest(q.from_place.rail, q.to_place.rail, q.date.isoformat(), trip.passengers, trip.bags,
+                            trip.max_stops, self.settings["currency"])
+        try:
+            return self._run(provider, req)
+        except ProviderError as e:
+            self._error(trip, q, provider.name, str(e))
+            return []
+
+    def _error(self, trip: Trip, q: LegQuery, provider: str, msg: str):
+        msg = msg.strip().splitlines()[0][:240] if msg.strip() else "bilinmeyen hata"
+        log.warning("%s | %s→%s %s | %s", provider, q.from_place.label, q.to_place.label, q.date, msg)
+        if len(self.errors) < 200:
+            self.errors.append({
+                "trip_id": trip.id,
+                "provider": provider,
+                "route": f"{q.from_place.label} → {q.to_place.label}",
+                "date": q.date.isoformat(),
+                "error": msg,
+            })
+
+    # -- ana giriş ---------------------------------------------------------
+    def search_trip(self, trip: Trip, queries: list[LegQuery]) -> tuple[dict[tuple, list[Offer]], bool]:
+        """(sorgu anahtarı → teklifler, bütçe doldu mu)"""
+        out: dict[tuple, list[Offer]] = {}
+        exhausted = False
+        for q in queries:
+            if exhausted:
+                break
+            modes = ["flight", "train"] if q.mode == "any" else [q.mode]
+            offers: list[Offer] = []
+            try:
+                for m in modes:
+                    offers += self._flight(trip, q) if m == "flight" else self._train(trip, q)
+            except BudgetExceeded as e:
+                self.notes.add(str(e) + " – bazı tarihler taranamadı")
+                exhausted = True
+            out[q.key] = offers
+        return out, exhausted
+
+
+def configured_channels() -> list[str]:
+    ch = []
+    if os.environ.get("TELEGRAM_BOT_TOKEN") and os.environ.get("TELEGRAM_CHAT_ID"):
+        ch.append("telegram")
+    if os.environ.get("SMTP_HOST") and os.environ.get("MAIL_TO"):
+        ch.append("email")
+    if os.environ.get("NTFY_TOPIC"):
+        ch.append("ntfy")
+    return ch

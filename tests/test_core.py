@@ -1,0 +1,128 @@
+from datetime import date
+
+import pytest
+
+from radar.config import parse_trip
+from radar.models import Offer, TripError, total_days
+from radar.notify import decide
+from radar.optimizer import optimize
+from radar.planner import LegQuery, plan
+
+ANK = {"id": "city:ANK", "label": "Ankara", "country": "TR", "airports": ["ESB"]}
+BUD = {"id": "city:BUD", "label": "Budapeşte", "country": "HU", "airports": ["BUD"]}
+VIE = {"id": "city:VIE", "label": "Viyana", "country": "AT", "airports": ["VIE"]}
+IST = {"id": "city:IST", "label": "İstanbul", "country": "TR", "airports": ["IST", "SAW"]}
+TODAY = date(2026, 12, 10)
+
+
+def trip(**over):
+    d = {
+        "id": "t1",
+        "name": "Test",
+        "window": {"mode": "range", "start": "2027-03-04", "end": "2027-03-12"},
+        "flex_days": 2,
+        "route": {"origins": [ANK], "stops": [{"places": [BUD], "stay_days": 6}], "destinations": [IST]},
+        "stay_variation": 1,
+    }
+    d.update(over)
+    return parse_trip(d)
+
+
+def test_total_days_inclusive():
+    assert total_days([6]) == 6
+    assert total_days([3, 3]) == 5  # Budapeşte'den ayrılış günü Viyana'ya varış günü
+
+
+def test_user_example_counts():
+    t = trip()
+    cands, queries = plan(t, TODAY)
+    strict6 = [c for c in cands if c.total_days == 6 and not c.flex]
+    assert [c.start.day for c in strict6] == [4, 5, 6, 7]
+    assert all(c.end.day <= 12 for c in strict6)
+    assert {c.total_days for c in cands} == {5, 6, 7}
+    flex6 = [c for c in cands if c.total_days == 6 and c.flex]
+    assert sorted(c.start.day for c in flex6) == [2, 3, 8, 9]
+    # gidiş 2–10 Mart, dönüş 6–14 Mart → 9 + 9 benzersiz sorgu
+    assert len(queries) == 18
+
+
+def test_no_variation_no_flex():
+    t = trip(flex_days=0, stay_variation=0)
+    cands, _ = plan(t, TODAY)
+    assert {(c.start.day, c.end.day) for c in cands} == {(4, 9), (5, 10), (6, 11), (7, 12)}
+
+
+def test_month_mode():
+    t = trip(window={"mode": "month", "month": "2027-02"}, flex_days=0, stay_variation=0)
+    cands, _ = plan(t, TODAY)
+    assert cands[0].start == date(2027, 2, 1)
+    assert max(c.end for c in cands) == date(2027, 2, 28)
+    assert len(cands) == 28 - 6 + 1
+
+
+def test_past_dates_dropped():
+    t = trip(window={"mode": "range", "start": "2026-12-08", "end": "2026-12-20"}, flex_days=0, stay_variation=0)
+    cands, _ = plan(t, TODAY)
+    assert min(c.start for c in cands) == date(2026, 12, 11)
+
+
+def test_multi_stop_and_alternatives():
+    t = trip(route={"origins": [ANK], "stops": [{"places": [BUD], "stay_days": 3}, {"places": [VIE, BUD], "stay_days": 3}],
+                    "destinations": [ANK], "modes": ["flight", "train", "flight"]},
+             flex_days=0, stay_variation=0)
+    cands, queries = plan(t, TODAY)
+    # BUD→BUD olan kombinasyon elenir, yalnızca Viyana kalır
+    assert {c.places[2].id for c in cands} == {"city:VIE"}
+    c = cands[0]
+    assert c.leg_dates[1] - c.leg_dates[0] == date(2027, 3, 6) - date(2027, 3, 4)
+    assert c.total_days == 5
+    assert {q.mode for q in queries} == {"flight", "train"}
+
+
+def test_validation():
+    with pytest.raises(TripError):
+        trip(window={"mode": "range", "start": "2027-03-12", "end": "2027-03-04"})
+    with pytest.raises(TripError):
+        trip(route={"origins": [ANK], "stops": [], "destinations": [IST]})
+
+
+def _offer(q: LegQuery, price):
+    return Offer("t", "flight", "A", "B", q.date.isoformat(), price, "TRY", bags_included=True)
+
+
+def test_optimizer_picks_cheapest_and_groups():
+    t = trip(flex_days=0, stay_variation=1)
+    cands, queries = plan(t, TODAY)
+    best = {}
+    for q in queries:
+        price = 1000 + q.date.day * 10
+        if q.date.day == 6 and q.from_place.id == "city:ANK":
+            price = 100  # 6 Mart gidiş çok ucuz
+        best[q.key] = _offer(q, price)
+    res = optimize(t, cands, best, top_n=3)
+    keys = [g["key"] for g in res["groups"]]
+    assert keys[0] == "6-strict"
+    assert res["headline"]["start"] == "2027-03-06"
+    assert res["headline"]["total"] == 100 + 1000 + 11 * 10
+    assert all(len(g["options"]) <= 3 for g in res["groups"])
+
+
+def test_missing_prices_skip_candidates():
+    t = trip(flex_days=0, stay_variation=0)
+    cands, queries = plan(t, TODAY)
+    best = {q.key: (_offer(q, 500) if q.date.day != 4 else None) for q in queries}
+    res = optimize(t, cands, best)
+    assert res["unpriced_candidates"] == 1
+    assert res["groups"][0]["count"] == 3
+
+
+def test_notify_rules():
+    t = trip(target_price=5000)
+    res = {"headline": {"total": 4900}, "groups": []}
+    assert decide(t, res, None, {"currency": "TRY", "notify": {}}).startswith("İlk")
+    prev = {"fingerprint": t.fingerprint(), "last_price": 5200, "all_time_low": 5100}
+    assert "Hedef" in decide(t, res, prev, {"currency": "TRY", "notify": {}})
+    t2 = trip()
+    prev2 = {"fingerprint": t2.fingerprint(), "last_price": 6000, "all_time_low": 5000}
+    assert decide(t2, {"headline": {"total": 5900}}, prev2, {"currency": "TRY", "notify": {"drop_percent": 5}}) is None
+    assert "düştü" in decide(t2, {"headline": {"total": 5600}}, prev2, {"currency": "TRY", "notify": {"drop_percent": 5}})

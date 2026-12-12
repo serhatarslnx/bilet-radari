@@ -1,0 +1,718 @@
+/* Bilet Radarı – istemci. Veriler GitHub deposunda durur; bu sayfa GitHub API'si ile okur/yazar. */
+"use strict";
+
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const view = $("#view");
+
+/* ---------- biçimlendirme ---------- */
+const MONTHS = ["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"];
+const MONTHS_LONG = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
+const DAYS = ["Paz", "Pzt", "Sal", "Çar", "Per", "Cum", "Cmt"];
+const parseISO = (s) => { const [y, m, d] = s.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d)); };
+const toISO = (d) => d.toISOString().slice(0, 10);
+const addDays = (d, n) => new Date(d.getTime() + n * 86400000);
+const fmtDate = (iso) => { const d = parseISO(iso); return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`; };
+const fmtDow = (iso) => DAYS[parseISO(iso).getUTCDay()];
+function fmtRange(a, b) {
+  const x = parseISO(a), y = parseISO(b);
+  if (x.getUTCMonth() === y.getUTCMonth()) return `${x.getUTCDate()}–${y.getUTCDate()} ${MONTHS[y.getUTCMonth()]}`;
+  return `${fmtDate(a)} – ${fmtDate(b)}`;
+}
+function fmtMoney(v, cur = "TRY") {
+  if (v == null) return "–";
+  try { return new Intl.NumberFormat("tr-TR", { style: "currency", currency: cur, maximumFractionDigits: 0 }).format(v); }
+  catch { return `${Math.round(v)} ${cur}`; }
+}
+const fmtNum = (v) => new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 0 }).format(v);
+const fmtDur = (m) => (m ? `${Math.floor(m / 60)} sa ${m % 60 ? (m % 60) + " dk" : ""}`.trim() : "");
+function fmtWhen(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return `${d.getDate()} ${MONTHS[d.getMonth()]} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+const norm = (s) => String(s || "").toLocaleLowerCase("tr").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/ı/g, "i");
+const BAGS = { none: "Valizsiz", cabin: "Kabin valizi dahil", checked: "20 kg bagaj dahil", both: "Kabin valizi + 20 kg bagaj dahil" };
+const MODES = { flight: "Uçak", train: "Tren", any: "İkisi de" };
+
+function toast(msg, err = false) {
+  const t = document.createElement("div");
+  t.className = "toast" + (err ? " err" : "");
+  t.setAttribute("role", "status");
+  t.textContent = msg;
+  document.body.append(t);
+  setTimeout(() => t.remove(), err ? 6000 : 3500);
+}
+
+/* ---------- yerel ayarlar ---------- */
+const store = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* özel mod */ } },
+};
+let cfg = store.get("radar.cfg", { repo: "", branch: "main", token: "" });
+const isDemo = () => !(cfg.repo && cfg.token);
+
+/* ---------- GitHub API ---------- */
+const b64enc = (str) => { const b = new TextEncoder().encode(str); let s = ""; b.forEach((c) => (s += String.fromCharCode(c))); return btoa(s); };
+const b64dec = (b64) => new TextDecoder().decode(Uint8Array.from(atob(b64.replace(/\n/g, "")), (c) => c.charCodeAt(0)));
+
+const gh = {
+  async req(path, opt = {}) {
+    const r = await fetch(`https://api.github.com/repos/${cfg.repo}${path}`, {
+      cache: "no-store",
+      ...opt,
+      headers: { Authorization: `Bearer ${cfg.token}`, "X-GitHub-Api-Version": "2022-11-28", Accept: "application/vnd.github+json", ...(opt.headers || {}) },
+    });
+    if (!r.ok) {
+      let msg = `GitHub ${r.status}`;
+      try { msg += ": " + (await r.json()).message; } catch { /* */ }
+      const e = new Error(msg); e.status = r.status; throw e;
+    }
+    return r;
+  },
+  async getJson(path) {
+    const r = await this.req(`/contents/${path}?ref=${encodeURIComponent(cfg.branch || "main")}&_=${Date.now()}`);
+    const j = await r.json();
+    return { data: JSON.parse(b64dec(j.content)), sha: j.sha };
+  },
+  async getRaw(path) {
+    const r = await this.req(`/contents/${path}?ref=${encodeURIComponent(cfg.branch || "main")}&_=${Date.now()}`, { headers: { Accept: "application/vnd.github.raw+json" } });
+    return JSON.parse(await r.text());
+  },
+  async put(path, obj, sha, message) {
+    const body = { message, content: b64enc(JSON.stringify(obj, null, 2) + "\n"), branch: cfg.branch || "main" };
+    if (sha) body.sha = sha;
+    const r = await this.req(`/contents/${path}`, { method: "PUT", body: JSON.stringify(body) });
+    return (await r.json()).content.sha;
+  },
+  async dispatch(trip = "") {
+    await this.req(`/actions/workflows/radar.yml/dispatches`, { method: "POST", body: JSON.stringify({ ref: cfg.branch || "main", inputs: { trip } }) });
+  },
+  async lastRun() {
+    const r = await this.req(`/actions/workflows/radar.yml/runs?per_page=1&_=${Date.now()}`);
+    return (await r.json()).workflow_runs?.[0] || null;
+  },
+};
+
+/* ---------- uygulama durumu ---------- */
+const S = { trips: [], tripsSha: null, results: null, settings: {}, settingsSha: null, places: null, run: null, loaded: false, error: null };
+
+async function loadAll() {
+  S.error = null;
+  try {
+    if (isDemo()) {
+      const [t, r] = await Promise.all([fetch("demo/trips.json").then((x) => x.json()), fetch("demo/results.json").then((x) => x.json())]);
+      S.trips = store.get("radar.demoTrips", null) || t.trips;
+      S.results = r;
+      S.settings = store.get("radar.demoSettings", {});
+    } else {
+      const t = await gh.getJson("config/trips.json").catch((e) => { if (e.status === 404) return { data: { trips: [] }, sha: null }; throw e; });
+      S.trips = t.data.trips || []; S.tripsSha = t.sha;
+      S.results = await gh.getRaw("data/results.json").catch(() => null);
+      const s = await gh.getJson("config/settings.json").catch(() => ({ data: {}, sha: null }));
+      S.settings = s.data; S.settingsSha = s.sha;
+      pollRun();
+    }
+  } catch (e) {
+    S.error = e.message;
+  }
+  S.loaded = true;
+}
+
+async function loadPlaces() {
+  if (S.places) return S.places;
+  const j = await fetch("locations.json").then((r) => r.json());
+  S.places = j.places.map(([id, label, cc, codes, kind, sub, rail]) => ({ id, label, cc, codes: codes.split(" "), kind, sub, rail, key: norm(`${label} ${codes} ${sub} ${rail}`) }));
+  return S.places;
+}
+
+async function saveTrips(message) {
+  if (isDemo()) { store.set("radar.demoTrips", S.trips); return; }
+  S.tripsSha = await gh.put("config/trips.json", { version: 1, trips: S.trips }, S.tripsSha, message);
+  setTimeout(pollRun, 6000);
+}
+
+/* ---------- tarama durumu ---------- */
+let pollTimer = null;
+async function pollRun() {
+  if (isDemo()) return;
+  clearTimeout(pollTimer);
+  try {
+    const run = await gh.lastRun();
+    const was = S.run && ["queued", "in_progress"].includes(S.run.status);
+    S.run = run;
+    const running = run && ["queued", "in_progress", "waiting", "pending"].includes(run.status);
+    renderStatus();
+    if (running) pollTimer = setTimeout(pollRun, 15000);
+    else if (was) {
+      S.results = await gh.getRaw("data/results.json").catch(() => S.results);
+      toast(run.conclusion === "success" ? "Tarama bitti, sonuçlar güncellendi." : "Tarama hatayla bitti. Ayrıntı GitHub Actions sayfasında.", run.conclusion !== "success");
+      route();
+    }
+  } catch { /* durum bilgisi alınamadı, sessiz geç */ }
+}
+function renderStatus() {
+  const el = $("#status");
+  const running = S.run && ["queued", "in_progress", "waiting", "pending"].includes(S.run.status);
+  el.classList.toggle("running", !!running);
+  if (isDemo()) el.textContent = "Demo";
+  else if (running) el.textContent = "Taranıyor…";
+  else if (S.results?.generated_at) el.textContent = `Son tarama ${fmtWhen(S.results.generated_at)}`;
+  else el.textContent = "";
+}
+
+/* ---------- yardımcılar ---------- */
+const resultFor = (id) => S.results?.trips?.find((t) => t.id === id);
+const cur = () => S.results?.currency || S.settings.currency || "TRY";
+const routeText = (t) => [t.route.origins, ...t.route.stops.map((s) => s.places), t.route.destinations]
+  .map((ps) => ps.map((p) => p.label).join(" / ") || "?").join(" → ");
+
+function windowText(t) {
+  const w = t.window;
+  if (w.mode === "month") { const [y, m] = w.month.split("-").map(Number); return `${MONTHS_LONG[m - 1]} ${y} boyunca`; }
+  return `${fmtRange(w.start, w.end)} aralığı`;
+}
+const totalDays = (t) => t.route.stops.reduce((a, s) => a + Number(s.stay_days || 0), 0) - (t.route.stops.length - 1);
+
+function sparkline(points) {
+  if (!points || points.length < 2) return "";
+  const ys = points.map((p) => p.p), min = Math.min(...ys), max = Math.max(...ys), w = 300, h = 28;
+  const pts = ys.map((y, i) => `${(i / (ys.length - 1)) * w},${max === min ? h / 2 : h - 3 - ((y - min) / (max - min)) * (h - 6)}`).join(" ");
+  return `<svg class="trend" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-label="Fiyat geçmişi"><polyline points="${pts}" fill="none" stroke="#5e93bd" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>`;
+}
+
+/* ---------- liste ---------- */
+function renderList() {
+  setChrome("Bilet Radarı", false, "list");
+  let html = "";
+  if (isDemo()) html += `<p class="banner">Demo verisi gösteriliyor. Kendi taramanı başlatmak için <a href="#/settings">Ayarlar</a>'dan GitHub deposunu bağla.</p>`;
+  if (S.error) html += `<p class="banner">Veriler okunamadı: ${esc(S.error)}. <a href="#/settings">Bağlantıyı kontrol et</a>.</p>`;
+  for (const e of S.results?.config_errors || []) html += `<p class="banner">“${esc(e.name || e.trip_id)}” taranamadı: ${esc(e.error)}</p>`;
+  if (!S.trips.length) {
+    view.innerHTML = html + `<div class="empty"><h2>Henüz seyahat yok</h2><p>Tarih aralığını, şehirleri ve konaklama süresini gir; radar her gün en uygun gidiş-dönüş günlerini arasın.</p><a class="btn accent" href="#/new">Seyahat ekle</a></div>`;
+    return;
+  }
+  html += `<ul class="trips">`;
+  for (const t of S.trips) {
+    const r = resultFor(t.id), h = r?.headline;
+    html += `<li><a class="trip ${t.active === false ? "inactive" : ""}" href="#/trip/${encodeURIComponent(t.id)}">
+      <h2>${esc(t.name)}</h2>
+      <div class="price">${h ? `<b>${fmtMoney(h.total, cur())}</b><small>${fmtRange(h.start, h.end)}, ${h.total_days} gün</small>` : `<small>${t.active === false ? "Duraklatıldı" : r?.message ? "Sonuç yok" : "Tarama bekleniyor"}</small>`}</div>
+      <div class="route">${esc(routeText(t))}</div>
+      <div class="when">${esc(windowText(t))}, ${totalDays(t)} gün</div>
+      ${sparkline(r?.trend)}
+    </a></li>`;
+  }
+  view.innerHTML = html + `</ul>`;
+}
+
+/* ---------- detay ---------- */
+function ribbon(r, curr) {
+  const cals = r?.calendars || [];
+  if (!cals.length || !r.window) return "";
+  const dates = new Set();
+  cals.forEach((c) => Object.keys(c.prices).forEach((d) => dates.add(d)));
+  const cols = [...dates].sort();
+  if (!cols.length) return "";
+  // aradaki boş günleri de göster
+  const all = [];
+  for (let d = parseISO(cols[0]); d <= parseISO(cols[cols.length - 1]); d = addDays(d, 1)) all.push(toISO(d));
+  const head = r.headline;
+  const picks = new Set((head?.legs || []).map((l, i) => `${l.from_label}|${l.to_label}|${l.date}`));
+  const lastLeg = Math.max(...cals.map((c) => c.leg));
+  const gridCols = `auto repeat(${all.length}, minmax(48px, 1fr))`;
+  let h = `<div class="ribbon-wrap"><div class="ribbon" style="grid-template-columns:${gridCols}" role="table" aria-label="Gün gün en düşük fiyatlar">`;
+  const at = (row, col) => `grid-row:${row};grid-column:${col}`;
+  h += `<div class="lbl" style="${at(1, 1)}" role="columnheader"></div>`;
+  all.forEach((d, ci) => {
+    const dow = parseISO(d).getUTCDay();
+    h += `<div class="dhead ${dow === 0 || dow === 6 ? "we" : ""}" style="${at(1, ci + 2)}" role="columnheader"><b>${parseISO(d).getUTCDate()}</b>${fmtDow(d)}</div>`;
+  });
+  const si = all.indexOf(r.window.start), ei = all.indexOf(r.window.end);
+  if (si >= 0 || ei >= 0) h += `<div class="band" style="grid-row:1;grid-column:${2 + Math.max(si, 0)} / ${2 + (ei >= 0 ? ei : all.length - 1) + 1}" title="Seçtiğin aralık"></div>`;
+  cals.forEach((c, ri) => {
+    const vals = Object.values(c.prices).filter((v) => v != null).sort((a, b) => a - b);
+    const q = (p) => vals[Math.floor(p * (vals.length - 1))];
+    const [q1, q2, q3] = [q(0.25), q(0.5), q(0.75)];
+    const min = vals[0];
+    const name = c.leg === 0 ? "Gidiş" : c.leg === lastLeg ? "Dönüş" : `${c.leg + 1}. bacak`;
+    h += `<div class="lbl" style="${at(ri + 2, 1)}" role="rowheader" title="${esc(c.from)} → ${esc(c.to)}"><span><b>${name}</b><br>${esc(c.to)}${c.mode === "train" ? " (tren)" : ""}</span></div>`;
+    all.forEach((d, ci) => {
+      const v = c.prices[d];
+      const pos = at(ri + 2, ci + 2);
+      if (!(d in c.prices)) { h += `<div class="cell" style="${pos}" role="cell" aria-label="${fmtDate(d)} aranmadı"></div>`; return; }
+      if (v == null) { h += `<div class="cell na" style="${pos}" role="cell" aria-label="${fmtDate(d)} fiyat yok">–</div>`; return; }
+      const cls = v <= q1 ? "p4" : v <= q2 ? "p3" : v <= q3 ? "p2" : "p1";
+      const pick = picks.has(`${c.from}|${c.to}|${d}`);
+      h += `<div class="cell ${cls} ${v === min ? "min" : ""} ${pick ? "pick" : ""}" style="${pos}" role="cell" data-row="${ri}" data-pick="${pick ? 1 : 0}" aria-label="${fmtDate(d)} ${fmtMoney(v, curr)}">${fmtNum(v)}</div>`;
+    });
+  });
+  h += `<svg class="route" aria-hidden="true"></svg></div></div>
+    <div class="legend"><span><i style="background:var(--water-4)"></i>Ucuz</span><span><i style="background:var(--water-1)"></i>Pahalı</span><span><i style="box-shadow:inset 0 0 0 2px var(--magenta)"></i>Satırın en ucuzu</span><span><i style="background:var(--magenta)"></i>Önerilen seyahat</span><span><i style="background:var(--ink);height:3px"></i>Seçtiğin aralık</span></div>`;
+  return h;
+}
+
+let ribbonScrolled = null;
+function drawRoute() {
+  const rib = $(".ribbon");
+  if (!rib) return;
+  const svg = $("svg.route", rib);
+  const picks = $$('.cell[data-pick="1"]', rib);
+  // önerilen seyahat ekranda görünsün diye şeridi ilk açılışta oraya kaydır
+  const wrap = rib.parentElement;
+  if (picks.length && ribbonScrolled !== location.hash) {
+    ribbonScrolled = location.hash;
+    const lbl = $(".lbl", rib).getBoundingClientRect().width;
+    wrap.scrollLeft = Math.max(0, picks[0].offsetLeft - lbl - 60);
+  }
+  if (picks.length < 2) { svg.innerHTML = ""; return; }
+  const base = rib.getBoundingClientRect();
+  const box = (c) => { const b = c.getBoundingClientRect(); return { x: b.left - base.left + b.width / 2, top: b.top - base.top, bottom: b.bottom - base.top }; };
+  // seyir haritasındaki rota gibi: satırlar arasındaki boşluktan geçen magenta çizgi
+  let d = "";
+  for (let i = 1; i < picks.length; i++) {
+    const a = box(picks[i - 1]), b = box(picks[i]);
+    const y = (a.bottom + b.top) / 2, r = Math.min(6, Math.abs(b.x - a.x) / 2);
+    const dir = b.x >= a.x ? 1 : -1;
+    d += `M${a.x},${a.bottom} L${a.x},${y - r} Q${a.x},${y} ${a.x + dir * r},${y} L${b.x - dir * r},${y} Q${b.x},${y} ${b.x},${y + r} L${b.x},${b.top} `;
+  }
+  svg.setAttribute("width", rib.scrollWidth);
+  svg.setAttribute("height", rib.scrollHeight);
+  svg.innerHTML = `<path d="${d}" fill="none" stroke="#b4166f" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`;
+}
+
+function legHtml(l, curr) {
+  const off = l.arrive_day_offset ? ` (+${l.arrive_day_offset})` : "";
+  const times = l.depart ? `, ${l.depart} → ${l.arrive || "?"}${off}` : "";
+  const bits = [`${l.origin} → ${l.destination}`, l.carrier, l.stops ? `${l.stops} aktarma` : (l.mode === "flight" ? "direkt" : ""), fmtDur(l.duration_min)].filter(Boolean);
+  const warn = l.bags_included === false ? `<div class="warn">Valiz ücreti bu fiyata dahil değil</div>` : "";
+  const note = l.note ? `<div class="ld">${esc(l.note)}</div>` : "";
+  const link = l.link ? `<a href="${esc(l.link)}" target="_blank" rel="noopener">${l.mode === "train" ? "Bilet sitesinde aç" : "Google Flights'ta aç"}</a>` : "";
+  return `<li class="${l.mode}"><div class="lt">${fmtDate(l.date)} ${fmtDow(l.date)}${esc(times)}</div>
+    <div class="lp">${fmtMoney(l.price, curr)}</div>
+    <div class="ld">${esc(bits.join(", "))}</div>${note}${warn}${link}</li>`;
+}
+
+function renderDetail(id) {
+  const t = S.trips.find((x) => x.id === id);
+  if (!t) { location.hash = "#/"; return; }
+  setChrome(t.name, true, "list");
+  const r = resultFor(id), curr = cur();
+  const h = r?.headline;
+  const td = totalDays(t);
+  const variation = Number(t.stay_variation || 0);
+  const alt = variation ? ` (${[...Array(variation)].map((_, i) => [td - i - 1, td + i + 1]).flat().filter((x) => x > 0).sort((a, b) => a - b).join(", ")} gün de deneniyor)` : "";
+  let html = `<section class="detail-head"><h2>${esc(t.name)}</h2>
+    <p>${esc(routeText(t))}</p>
+    <p>${esc(windowText(t))}${t.flex_days ? `, ±${t.flex_days} gün esneklik` : ""}, ${td} gün${alt}</p>
+    <p>${BAGS[t.bags || "checked"]}, ${t.passengers || 1} yolcu${t.target_price ? `, hedef ${fmtMoney(t.target_price, curr)}` : ""}</p>`;
+  if (h) html += `<div class="headline"><b>${fmtMoney(h.total, curr)}</b><span>${fmtRange(h.start, h.end)}, ${fmtDow(h.start)}–${fmtDow(h.end)}, ${h.total_days} gün</span></div>`;
+  if (r?.all_time_low && h && r.all_time_low < h.total) html += `<p>Şimdiye kadar görülen en düşük: ${fmtMoney(r.all_time_low, curr)}</p>`;
+  html += `<div class="row" style="margin-top:12px">
+      <button class="btn primary" id="scan">Şimdi tara</button>
+      <a class="btn" href="#/edit/${encodeURIComponent(t.id)}">Düzenle</a>
+      <button class="btn ghost" id="toggle">${t.active === false ? "Taramayı sürdür" : "Duraklat"}</button>
+    </div></section>`;
+  if (!r) html += `<p class="banner">Bu seyahat henüz taranmadı. Kaydettikten sonra tarama birkaç dakika içinde başlar.</p>`;
+  else if (r.message) html += `<p class="banner">${esc(r.message)}</p>`;
+  if (r?.stale) html += `<p class="banner">Bu sonuçlar ${fmtWhen(r.searched_at)} tarihli, seyahat duraklatılmış.</p>`;
+  if (r?.partial) html += `<p class="banner">Sorgu sınırı dolduğu için bazı tarihler taranamadı. Ayarlar'dan sınırı artırabilir ya da esnekliği azaltabilirsin.</p>`;
+  html += ribbon(r, curr);
+
+  const hasAlt = [t.route.origins, ...t.route.stops.map((x) => x.places), t.route.destinations].some((l) => l.length > 1);
+  (r?.groups || []).forEach((g, gi) => {
+    const parts = [];
+    if (g.is_base) parts.push("istediğin süre");
+    parts.push(g.flex ? `tarihler ±${t.flex_days} gün esnetilmiş` : "seçtiğin aralıkta");
+    const desc = parts.join(", ");
+    const howMany = g.count > g.options.length ? `${g.count} olasılıktan en uygun ${g.options.length} tanesi.` : `${g.count} olasılığın hepsi.`;
+    html += `<section class="group"><h3>${g.total_days} gün</h3><p>${desc[0].toLocaleUpperCase("tr") + desc.slice(1)}. ${howMany}</p>`;
+    g.options.forEach((o, oi) => {
+      const multi = o.stays.length > 1 ? `, konaklama ${o.stays.join(" + ")} gün` : "";
+      const places = hasAlt ? `, ${o.places.join(" → ")}` : "";
+      html += `<details class="opt" ${gi === 0 && oi === 0 ? "open" : ""}><summary>
+          <span class="dates">${fmtRange(o.start, o.end)}</span>
+          <span class="total">${fmtMoney(o.total, curr)}</span>
+          <span class="sub">${fmtDow(o.start)}–${fmtDow(o.end)}${multi}${esc(places)}${o.bags_included ? "" : ", valiz kısmen hariç"}</span>
+        </summary><ul class="legs">${o.legs.map((l) => legHtml(l, curr)).join("")}</ul></details>`;
+    });
+    html += `</section>`;
+  });
+
+  if (S.results) {
+    const res = S.results;
+    const errs = (res.errors || []).filter((e) => e.trip_id === id);
+    html += `<div class="meta">
+      <p>${r?.searched_at ? `Taranma: ${fmtWhen(r.searched_at)}. ` : ""}${r?.query_count ? `${r.query_count} gün/güzergah sorgulandı. ` : ""}${res.mock ? "Fiyatlar demo amaçlı üretildi. " : ""}Valizli fiyatlar Google'ın havayollarından aldığı tahmini ücretlerle hesaplanır.</p>
+      ${(res.notes || []).length ? `<ul>${res.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}
+      ${errs.length ? `<details><summary>${errs.length} sorgu başarısız oldu</summary><ul>${errs.map((e) => `<li>${esc(e.route)} ${fmtDate(e.date)}, ${esc(e.provider)}: ${esc(e.error)}</li>`).join("")}</ul></details>` : ""}
+      <p style="margin-top:18px"><button class="btn danger" id="del">Seyahati sil</button></p>
+    </div>`;
+  }
+  view.innerHTML = html;
+  requestAnimationFrame(drawRoute);
+
+  $("#scan").onclick = async (ev) => {
+    if (isDemo()) { toast("Demo modunda tarama yapılamaz. Önce Ayarlar'dan depoyu bağla.", true); return; }
+    ev.target.disabled = true;
+    try { await gh.dispatch(t.id); toast("Tarama başlatıldı. Birkaç dakika sürer."); setTimeout(pollRun, 5000); }
+    catch (e) { toast(e.message, true); }
+    ev.target.disabled = false;
+  };
+  $("#toggle").onclick = async () => {
+    t.active = t.active === false;
+    try { await saveTrips(`${t.name}: ${t.active ? "tarama sürdürüldü" : "duraklatıldı"}`); toast(t.active ? "Tarama sürdürülüyor." : "Duraklatıldı."); route(); }
+    catch (e) { t.active = !t.active; toast(e.message, true); }
+  };
+  const del = $("#del");
+  if (del) del.onclick = async () => {
+    if (!confirm(`“${t.name}” silinsin mi?`)) return;
+    const before = S.trips;
+    S.trips = S.trips.filter((x) => x.id !== id);
+    try { await saveTrips(`${t.name} silindi`); toast("Seyahat silindi."); location.hash = "#/"; }
+    catch (e) { S.trips = before; toast(e.message, true); }
+  };
+}
+
+/* ---------- düzenleyici ---------- */
+const ANKARA = { id: "city:ESB", label: "Ankara", country: "TR", airports: ["ESB"], rail: "Ankara" };
+
+function newTrip() {
+  const s = addDays(new Date(Date.UTC(new Date().getFullYear(), new Date().getMonth(), new Date().getDate())), 30);
+  return {
+    id: "", name: "", active: true,
+    window: { mode: "range", start: toISO(s), end: toISO(addDays(s, 8)) },
+    flex_days: 2,
+    route: { origins: [{ ...ANKARA }], stops: [{ places: [], stay_days: 6 }], destinations: [{ ...ANKARA }], modes: ["flight", "flight"] },
+    stay_variation: 1, bags: "checked", passengers: 1, max_stops: 1, target_price: null,
+  };
+}
+
+function estimate(t) {
+  let S0, E0;
+  if (t.window.mode === "month") {
+    if (!t.window.month) return null;
+    const [y, m] = t.window.month.split("-").map(Number);
+    S0 = new Date(Date.UTC(y, m - 1, 1)); E0 = new Date(Date.UTC(y, m, 0));
+  } else {
+    if (!t.window.start || !t.window.end) return null;
+    S0 = parseISO(t.window.start); E0 = parseISO(t.window.end);
+  }
+  if (E0 < S0) return { error: "Bitiş tarihi başlangıçtan önce." };
+  const today = new Date(); const tomorrow = new Date(Date.UTC(today.getFullYear(), today.getMonth(), today.getDate() + 1));
+  const f = Number(t.flex_days || 0);
+  const lo = new Date(Math.max(addDays(S0, -f), tomorrow)), hi = addDays(E0, f);
+  const v = Number(t.stay_variation || 0);
+  const stops = t.route.stops;
+  let combos = [[]];
+  for (const s of stops) {
+    const opts = [...new Set([...Array(2 * v + 1)].map((_, i) => Math.max(1, Number(s.stay_days) - v + i)))];
+    combos = combos.flatMap((c) => opts.map((o) => [...c, o]));
+  }
+  const slots = [t.route.origins, ...stops.map((s) => s.places), t.route.destinations];
+  const keys = new Map();
+  let cands = 0;
+  for (const st of combos) {
+    const span = st.reduce((a, b) => a + b, 0) - (st.length - 1);
+    for (let d = lo; addDays(d, span - 1) <= hi; d = addDays(d, 1)) {
+      cands++;
+      let cur = d;
+      for (let i = 0; i < slots.length - 1; i++) {
+        for (const a of slots[i]) for (const b of slots[i + 1]) {
+          if (a.id === b.id) continue;
+          const mode = t.route.modes[i] || "flight";
+          const fl = mode !== "train" ? Math.max(1, (a.airports?.length || 0) * (b.airports?.length || 0)) : 0;
+          const tr = mode !== "flight" ? 1 : 0;
+          keys.set(`${i}|${a.id}|${b.id}|${toISO(cur)}`, fl + tr);
+        }
+        cur = addDays(cur, st[i] - 1);
+      }
+    }
+  }
+  const requests = [...keys.values()].reduce((a, b) => a + b, 0);
+  cands *= slots.reduce((a, l) => a * Math.max(1, l.length), 1);
+  return { span: totalDays(t), cands, requests, lo: toISO(lo), hi: toISO(hi), windowDays: Math.round((E0 - S0) / 86400000) + 1 };
+}
+
+let draft = null;
+function renderEdit(id) {
+  const existing = id ? S.trips.find((x) => x.id === id) : null;
+  if (id && !existing) { location.hash = "#/"; return; }
+  if (!draft || draft._for !== (id || "new")) {
+    draft = existing ? JSON.parse(JSON.stringify(existing)) : newTrip();
+    draft._for = id || "new";
+  }
+  setChrome(existing ? "Seyahati düzenle" : "Yeni seyahat", !!existing, existing ? "list" : "new");
+  const t = draft, w = t.window;
+  const chips = (list, slot) => list.map((p, i) => `<span class="chip">${esc(p.label)} <small>${esc((p.airports || []).join(" "))}</small><button type="button" aria-label="${esc(p.label)} kaldır" data-rm="${slot}:${i}">×</button></span>`).join("")
+    + `<button type="button" class="chip add" data-add="${slot}">${list.length ? "Alternatif şehir ekle" : "Şehir seç"}</button>`;
+  const modeSeg = (i) => `<div class="leg-mode"><span>Ulaşım</span><div class="seg" role="group" aria-label="${i + 1}. bacak ulaşım türü">${Object.entries(MODES).map(([k, v]) => `<button type="button" data-mode="${i}:${k}" aria-pressed="${(t.route.modes[i] || "flight") === k}">${v}</button>`).join("")}</div></div>`;
+
+  let stopsHtml = "";
+  t.route.stops.forEach((s, i) => {
+    stopsHtml += `<div class="node"><h4>${t.route.stops.length > 1 ? `${i + 1}. durak` : "Gidilecek şehir"}${t.route.stops.length > 1 ? `<button type="button" class="btn ghost x" data-rmstop="${i}">Durağı kaldır</button>` : ""}</h4>
+      ${modeSeg(i)}
+      <div class="chips" style="margin-top:10px">${chips(s.places, `s${i}`)}</div>
+      <label class="stay">Konaklama <input type="number" min="1" max="60" value="${s.stay_days}" data-stay="${i}" aria-label="${i + 1}. durak konaklama günü"> gün <span class="hint">(varış ve ayrılış günü dahil)</span></label>
+    </div>`;
+  });
+
+  view.innerHTML = `<form class="form" id="f" novalidate>
+    <div class="field"><label for="name">Seyahat adı</label><input type="text" id="name" value="${esc(t.name)}" placeholder="ör. Budapeşte – Mart" required></div>
+
+    <div class="field"><span class="label">Tarih</span>
+      <div class="seg" role="group" aria-label="Tarih türü"><button type="button" data-wmode="range" aria-pressed="${w.mode !== "month"}">Tarih aralığı</button><button type="button" data-wmode="month" aria-pressed="${w.mode === "month"}">Bütün ay</button></div>
+      ${w.mode === "month"
+        ? `<div style="margin-top:10px"><input type="month" id="month" value="${esc(w.month || (w.start || "").slice(0, 7))}" aria-label="Ay"></div><div class="hint">Ayın en uygun günleri aranır.</div>`
+        : `<div class="two" style="margin-top:10px"><input type="date" id="start" value="${esc(w.start || "")}" aria-label="En erken gidiş"><input type="date" id="end" value="${esc(w.end || "")}" aria-label="En geç dönüş"></div><div class="hint">En erken gidiş ve en geç dönüş günü.</div>`}
+    </div>
+    <div class="field"><label for="flex">Tarih esnekliği</label>
+      <select id="flex">${[0, 1, 2, 3].map((n) => `<option value="${n}" ${Number(t.flex_days) === n ? "selected" : ""}>${n ? `±${n} gün esnet, ayrıca öner` : "Esnetme"}</option>`).join("")}</select>
+    </div>
+
+    <div class="route-edit">
+      <div class="node"><h4>Kalkış</h4><div class="chips">${chips(t.route.origins, "o")}</div></div>
+      ${stopsHtml}
+      <div class="node"><button type="button" class="btn ghost" id="addstop" style="padding-left:0">+ Ara durak ekle</button></div>
+      <div class="node end"><h4>Dönüş varışı</h4>${modeSeg(t.route.stops.length)}<div class="chips" style="margin-top:10px">${chips(t.route.destinations, "d")}</div></div>
+    </div>
+
+    <label class="check"><input type="checkbox" id="vary" ${Number(t.stay_variation) ? "checked" : ""}> <span>Bir gün kısa ve uzun konaklamayı da öner</span></label>
+
+    <div class="field"><label for="bags">Valiz</label><select id="bags">${Object.entries(BAGS).map(([k, v]) => `<option value="${k}" ${t.bags === k ? "selected" : ""}>${v}</option>`).join("")}</select></div>
+    <div class="two">
+      <div class="field"><label for="pax">Yolcu</label><input type="number" id="pax" min="1" max="9" value="${t.passengers || 1}"></div>
+      <div class="field"><label for="stops">Aktarma</label><select id="stops">${[["", "Fark etmez"], ["0", "Yalnızca direkt"], ["1", "En fazla 1"], ["2", "En fazla 2"]].map(([v, l]) => `<option value="${v}" ${String(t.max_stops ?? "") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+    </div>
+    <div class="field"><label for="target">Hedef fiyat (isteğe bağlı)</label><input type="number" id="target" min="0" step="100" value="${t.target_price ?? ""}" placeholder="Bu tutarın altına inince haber ver"></div>
+
+    <div class="summary" id="sum" aria-live="polite"></div>
+    <div class="actions row"><button class="btn accent" type="submit">${existing ? "Kaydet" : "Kaydet ve taramayı başlat"}</button><a class="btn ghost" href="${existing ? `#/trip/${encodeURIComponent(existing.id)}` : "#/"}" id="cancel">Vazgeç</a></div>
+  </form>`;
+
+  const sum = () => {
+    const e = estimate(t);
+    const el = $("#sum");
+    if (!e) { el.textContent = "Tarihleri seç."; return; }
+    if (e.error) { el.textContent = e.error; return; }
+    const emptySlot = [t.route.origins, ...t.route.stops.map((x) => x.places), t.route.destinations].some((l) => !l.length);
+    const limit = Number(S.settings.max_requests_per_run || 400);
+    el.innerHTML = `<b>Toplam ${e.span} gün</b> (her durakta varış ve ayrılış günü dahil). ${w.mode === "month" ? windowText(t).replace(" boyunca", "") : `${e.windowDays} günlük aralık`}${t.flex_days ? `, esneklikle ${fmtRange(e.lo, e.hi)}` : ""}.<br>${emptySlot ? "Şehirleri seçince sorgu sayısı hesaplanır." : e.cands ? `${fmtNum(e.cands)} tarih ve şehir kombinasyonu, yaklaşık ${fmtNum(e.requests)} sorgu.` : "Bu ayarlarla uygun gün kalmıyor: süreyi kısalt ya da aralığı genişlet."}${e.requests > limit ? ` <span class="warn">Günlük sorgu sınırını (${limit}) aşıyor; esnekliği azalt ya da Ayarlar'dan sınırı artır.</span>` : ""}`;
+  };
+  sum();
+
+  const f = $("#f");
+  f.addEventListener("input", (ev) => {
+    const el = ev.target;
+    if (el.id === "name") t.name = el.value;
+    if (el.id === "start") w.start = el.value;
+    if (el.id === "end") w.end = el.value;
+    if (el.id === "month") w.month = el.value;
+    if (el.id === "flex") t.flex_days = Number(el.value);
+    if (el.id === "vary") t.stay_variation = el.checked ? 1 : 0;
+    if (el.id === "bags") t.bags = el.value;
+    if (el.id === "pax") t.passengers = Math.max(1, Math.min(9, Number(el.value) || 1));
+    if (el.id === "stops") t.max_stops = el.value === "" ? null : Number(el.value);
+    if (el.id === "target") t.target_price = el.value === "" ? null : Number(el.value);
+    if (el.dataset.stay != null) t.route.stops[Number(el.dataset.stay)].stay_days = Math.max(1, Number(el.value) || 1);
+    sum();
+  });
+  f.addEventListener("click", async (ev) => {
+    const b = ev.target.closest("button");
+    if (!b) return;
+    if (b.dataset.wmode) {
+      w.mode = b.dataset.wmode;
+      if (w.mode === "month" && !w.month) w.month = (w.start || toISO(new Date())).slice(0, 7);
+      if (w.mode === "range" && !w.start && w.month) { w.start = `${w.month}-01`; w.end = `${w.month}-10`; }
+      renderEdit(id);
+    } else if (b.dataset.mode) {
+      const [i, m] = b.dataset.mode.split(":"); t.route.modes[Number(i)] = m; renderEdit(id);
+    } else if (b.dataset.rm) {
+      const [slot, i] = b.dataset.rm.split(":"); slotList(t, slot).splice(Number(i), 1); renderEdit(id);
+    } else if (b.dataset.add) {
+      const p = await pickPlace(b.dataset.add === "o" || b.dataset.add === "d" ? "TR" : null);
+      if (p) { const l = slotList(t, b.dataset.add); if (!l.some((x) => x.id === p.id)) l.push(p); renderEdit(id); }
+    } else if (b.dataset.rmstop) {
+      t.route.stops.splice(Number(b.dataset.rmstop), 1);
+      t.route.modes.splice(Number(b.dataset.rmstop) + 1, 1);
+      renderEdit(id);
+    } else if (b.id === "addstop") {
+      t.route.stops.push({ places: [], stay_days: 3 });
+      t.route.modes.splice(t.route.stops.length - 1, 0, "flight");
+      renderEdit(id);
+    }
+  });
+  f.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const problems = [];
+    if (!t.name.trim()) problems.push("seyahat adı");
+    if (!t.route.origins.length) problems.push("kalkış şehri");
+    if (!t.route.destinations.length) problems.push("dönüş varışı");
+    t.route.stops.forEach((s, i) => { if (!s.places.length) problems.push(`${i + 1}. durak şehri`); });
+    const e = estimate(t);
+    if (!e || e.error) problems.push("geçerli tarih");
+    if (problems.length) { toast(`Eksik: ${problems.join(", ")}`, true); return; }
+    while (t.route.modes.length < t.route.stops.length + 1) t.route.modes.push("flight");
+    t.route.modes = t.route.modes.slice(0, t.route.stops.length + 1);
+    const clean = JSON.parse(JSON.stringify(t)); delete clean._for;
+    if (!clean.id) clean.id = slug(clean.name) + "-" + Math.random().toString(36).slice(2, 6);
+    const before = S.trips;
+    S.trips = existing ? S.trips.map((x) => (x.id === existing.id ? clean : x)) : [...S.trips, clean];
+    const btn = $("button[type=submit]", f); btn.disabled = true;
+    try {
+      await saveTrips(`${existing ? "Seyahat güncellendi" : "Yeni seyahat"}: ${clean.name}`);
+      draft = null;
+      toast(isDemo() ? "Bu cihazda kaydedildi (demo)." : "Kaydedildi. Tarama birkaç dakika içinde başlar.");
+      location.hash = `#/trip/${encodeURIComponent(clean.id)}`;
+    } catch (err) { S.trips = before; btn.disabled = false; toast(err.message, true); }
+  });
+  $("#cancel").addEventListener("click", () => { draft = null; });
+}
+function slotList(t, slot) {
+  if (slot === "o") return t.route.origins;
+  if (slot === "d") return t.route.destinations;
+  return t.route.stops[Number(slot.slice(1))].places;
+}
+const slug = (s) => norm(s).replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 30) || "seyahat";
+
+/* ---------- yer seçici ---------- */
+let regionNames;
+try { regionNames = new Intl.DisplayNames(["tr"], { type: "region" }); } catch { regionNames = { of: (c) => c }; }
+const countryName = (cc) => { try { return regionNames.of(cc) || cc; } catch { return cc; } };
+
+async function pickPlace(defaultCountry) {
+  const places = await loadPlaces();
+  const dlg = $("#picker"), sel = $("#picker-country"), q = $("#picker-q"), list = $("#picker-list");
+  if (!sel.options.length) {
+    const ccs = [...new Set(places.map((p) => p.cc))].map((cc) => [cc, countryName(cc)]).sort((a, b) => (a[0] === "TR" ? -1 : b[0] === "TR" ? 1 : a[1].localeCompare(b[1], "tr")));
+    sel.innerHTML = `<option value="">Tüm ülkeler</option>` + ccs.map(([cc, n]) => `<option value="${cc}">${esc(n)}</option>`).join("");
+  }
+  sel.value = defaultCountry ?? store.get("radar.lastCountry", "");
+  q.value = "";
+  const draw = () => {
+    const cc = sel.value, needle = norm(q.value.trim());
+    let items = places.filter((p) => (!cc || p.cc === cc) && (!needle || p.key.includes(needle)));
+    if (!cc && !needle) items = items.filter((p) => p.kind === "c" && ["TR", "DE", "HU", "AT", "CZ", "IT", "FR", "GB", "NL", "ES", "GR"].includes(p.cc));
+    if (needle) items.sort((a, b) => (norm(a.label).startsWith(needle) ? 0 : 1) - (norm(b.label).startsWith(needle) ? 0 : 1) || (a.codes.join(" ") === needle.toUpperCase() ? -1 : 0));
+    list.innerHTML = items.slice(0, 250).map((p, i) => `<li class="${p.kind === "a" ? "sub" : ""}"><button type="button" data-i="${places.indexOf(p)}">
+      <span class="pl">${esc(p.label)}${cc ? "" : `, ${esc(countryName(p.cc))}`}</span><span class="pc">${esc(p.codes.join(" "))}</span><span class="ps">${esc(p.sub)}</span></button></li>`).join("")
+      || `<li style="padding:16px">Sonuç yok. Farklı bir yazım ya da havalimanı kodu dene.</li>`;
+  };
+  draw();
+  return new Promise((resolve) => {
+    const done = (val) => { sel.oninput = q.oninput = list.onclick = $("#picker-close").onclick = dlg.onclose = null; dlg.close(); resolve(val); };
+    sel.oninput = () => { store.set("radar.lastCountry", sel.value); draw(); };
+    q.oninput = draw;
+    list.onclick = (ev) => {
+      const b = ev.target.closest("button[data-i]");
+      if (!b) return;
+      const p = places[Number(b.dataset.i)];
+      done({ id: p.id, label: p.label, country: p.cc, airports: p.codes, rail: p.rail });
+    };
+    $("#picker-close").onclick = () => done(null);
+    dlg.onclose = () => resolve(null);
+    dlg.showModal();
+    setTimeout(() => q.focus(), 50);
+  });
+}
+
+/* ---------- ayarlar ---------- */
+function renderSettings() {
+  setChrome("Ayarlar", false, "settings");
+  const s = { currency: "TRY", flight_provider: "google", max_requests_per_run: 400, train_providers: ["db", "tcdd"], ...S.settings };
+  const n = { on_first_result: true, drop_percent: 5, on_new_low: true, daily_summary: false, ...(S.settings.notify || {}) };
+  const channels = S.results?.notification_channels || [];
+  view.innerHTML = `<form class="form" id="cf">
+    <h2 style="font:600 22px/1.2 var(--font);margin:18px 0 0">GitHub bağlantısı</h2>
+    <p class="hint">Seyahatler ve sonuçlar senin GitHub deponda durur. Anahtar yalnızca bu cihazda saklanır.</p>
+    <div class="field"><label for="repo">Depo</label><input type="text" id="repo" value="${esc(cfg.repo)}" placeholder="kullanici-adi/bilet-radari" autocapitalize="off" spellcheck="false"></div>
+    <div class="field"><label for="token">Erişim anahtarı (fine-grained token)</label><input type="password" id="token" value="${esc(cfg.token)}" placeholder="github_pat_…" autocomplete="off">
+      <div class="hint">Yalnızca bu depo için; Contents ve Actions izinleri “Read and write”. Kurulum rehberinde adım adım anlatılıyor.</div></div>
+    <div class="field"><label for="branch">Dal</label><input type="text" id="branch" value="${esc(cfg.branch || "main")}"></div>
+    <div class="row" style="margin-top:14px"><button class="btn primary" type="button" id="connect">Bağlan ve kaydet</button>${isDemo() ? "" : `<button class="btn ghost" type="button" id="forget">Bağlantıyı kaldır</button>`}</div>
+
+    <h2 style="font:600 22px/1.2 var(--font);margin:34px 0 0">Tarama</h2>
+    <div class="two">
+      <div class="field"><label for="currency">Para birimi</label><select id="currency">${["TRY", "EUR", "USD"].map((c) => `<option ${s.currency === c ? "selected" : ""}>${c}</option>`).join("")}</select></div>
+      <div class="field"><label for="limit">Tarama başına sorgu sınırı</label><input type="number" id="limit" min="20" max="2000" value="${s.max_requests_per_run}"></div>
+    </div>
+    <div class="field"><label for="provider">Uçuş fiyat kaynağı</label><select id="provider">
+      <option value="google" ${s.flight_provider !== "serpapi" ? "selected" : ""}>Google Flights (ücretsiz, valizli fiyat)</option>
+      <option value="serpapi" ${s.flight_provider === "serpapi" ? "selected" : ""}>SerpApi (anahtar gerekir, bagaj hariç)</option></select></div>
+    <div class="field"><span class="label">Tren kaynakları</span>
+      <label class="check"><input type="checkbox" id="tp-db" ${s.train_providers.includes("db") ? "checked" : ""}><span>Avrupa: Deutsche Bahn (deneysel)</span></label>
+      <label class="check"><input type="checkbox" id="tp-tcdd" ${s.train_providers.includes("tcdd") ? "checked" : ""}><span>Türkiye: TCDD (deneysel, TCDD_TOKEN gerekir)</span></label></div>
+
+    <h2 style="font:600 22px/1.2 var(--font);margin:34px 0 0">Bildirimler</h2>
+    <p class="hint">${channels.length ? `Etkin kanallar: ${channels.join(", ")}.` : "Henüz bildirim kanalı tanımlı değil. Telegram, e-posta ya da ntfy için kurulum rehberindeki gizli değişkenleri ekle."}</p>
+    <label class="check"><input type="checkbox" id="n-first" ${n.on_first_result ? "checked" : ""}><span>Yeni seyahatin ilk sonucu çıkınca</span></label>
+    <label class="check"><input type="checkbox" id="n-low" ${n.on_new_low ? "checked" : ""}><span>Şimdiye kadarki en düşük fiyat görülünce</span></label>
+    <div class="field"><label for="n-drop">Fiyat şu oranda düşünce haber ver (%)</label><input type="number" id="n-drop" min="0" max="90" value="${n.drop_percent}"></div>
+    <label class="check"><input type="checkbox" id="n-daily" ${n.daily_summary ? "checked" : ""}><span>Değişiklik olmasa da her gün özet gönder</span></label>
+    <div class="actions static row"><button class="btn accent" type="button" id="savesettings">Tarama ayarlarını kaydet</button></div>
+  </form>`;
+
+  $("#connect").onclick = async () => {
+    const next = { repo: $("#repo").value.trim().replace(/^https:\/\/github\.com\//, "").replace(/\/$/, ""), token: $("#token").value.trim(), branch: $("#branch").value.trim() || "main" };
+    if (!/^[\w.-]+\/[\w.-]+$/.test(next.repo) || !next.token) { toast("Depo “kullanıcı/depo” biçiminde olmalı ve anahtar boş olmamalı.", true); return; }
+    const old = cfg; cfg = next;
+    try {
+      const r = await gh.req("");
+      const repo = await r.json();
+      if (!repo.permissions?.push) throw new Error("Anahtarın bu depoya yazma izni yok (Contents: Read and write).");
+      store.set("radar.cfg", cfg);
+      S.loaded = false; await loadAll(); renderStatus();
+      toast(`${repo.full_name} bağlandı.`);
+      location.hash = "#/";
+    } catch (e) {
+      cfg = old;
+      toast(e instanceof TypeError ? "GitHub'a ulaşılamadı. Önizleme sürümündeysen uygulamayı kendi GitHub Pages adresinde aç." : e.message, true);
+    }
+  };
+  const forget = $("#forget");
+  if (forget) forget.onclick = async () => { cfg = { repo: "", token: "", branch: "main" }; store.set("radar.cfg", cfg); await loadAll(); renderStatus(); toast("Bağlantı kaldırıldı, demo gösteriliyor."); route(); };
+  $("#savesettings").onclick = async () => {
+    const next = { ...S.settings, currency: $("#currency").value, max_requests_per_run: Number($("#limit").value) || 400, flight_provider: $("#provider").value,
+      train_providers: [$("#tp-db").checked && "db", $("#tp-tcdd").checked && "tcdd"].filter(Boolean),
+      notify: { ...(S.settings.notify || {}), on_first_result: $("#n-first").checked, on_new_low: $("#n-low").checked, drop_percent: Number($("#n-drop").value) || 0, daily_summary: $("#n-daily").checked } };
+    try {
+      if (isDemo()) store.set("radar.demoSettings", next);
+      else S.settingsSha = await gh.put("config/settings.json", next, S.settingsSha, "Tarama ayarları güncellendi");
+      S.settings = next; toast("Ayarlar kaydedildi.");
+    } catch (e) { toast(e.message, true); }
+  };
+}
+
+/* ---------- yönlendirme ---------- */
+function setChrome(title, back, tab) {
+  $("#title").textContent = title;
+  $("#back").hidden = !back;
+  $$("nav.tabs a").forEach((a) => (a.dataset.tab === tab ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
+  document.title = title === "Bilet Radarı" ? title : `${title} – Bilet Radarı`;
+}
+$("#back").onclick = () => (history.length > 1 ? history.back() : (location.hash = "#/"));
+
+function route() {
+  if (!S.loaded) { view.innerHTML = `<p style="padding:30px 0">Yükleniyor…</p>`; return; }
+  const [, page, arg] = (location.hash || "#/").split("/");
+  const a = arg ? decodeURIComponent(arg) : null;
+  if (page !== "edit" && page !== "new") draft = null;
+  if (page === "trip") renderDetail(a);
+  else if (page === "edit") renderEdit(a);
+  else if (page === "new") renderEdit(null);
+  else if (page === "settings") renderSettings();
+  else renderList();
+  window.scrollTo(0, 0);
+}
+window.addEventListener("hashchange", route);
+window.addEventListener("resize", () => requestAnimationFrame(drawRoute));
+document.addEventListener("visibilitychange", () => { if (!document.hidden) pollRun(); });
+
+(async () => {
+  route();
+  await loadAll();
+  renderStatus();
+  route();
+  if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
+})();

@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Bilet Radarı</title>
+  <meta name="claude:search" content="Kişisel uçak ve tren bileti radarı: tarih aralığı, konaklama süresi ve şehirleri girersin, en uygun gidiş-dönüş günlerini valizli fiyatlarla gösterir. Gün gün fiyat şeridi, seçenek listeleri ve seyahat düzenleyici içerir. Havacılık seyir haritası renklerinde, mobil öncelikli bir uçuş fiyat takip uygulaması.">
+  <meta name="theme-color" content="#eef2ee">
+  <meta name="description" content="Tarih aralığındaki en uygun uçak ve tren biletlerini bulur.">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow+Semi+Condensed:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <button class="back" id="back" aria-label="Geri" hidden>‹</button>
+    <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14" fill="none" stroke="#14213d" stroke-width="2"/><circle cx="16" cy="16" r="8" fill="none" stroke="#14213d" stroke-width="1.5" opacity=".5"/><path d="M16 16 L27 9" stroke="#b4166f" stroke-width="2.5" stroke-linecap="round"/><circle cx="23" cy="20" r="2.2" fill="#b4166f"/></svg>
+    <h1 id="title">Bilet Radarı</h1>
+    <span class="spacer"></span>
+    <span class="status" id="status" aria-live="polite"></span>
+  </header>
+  <main id="view"></main>
+  <nav class="tabs" aria-label="Bölümler">
+    <a href="#/" data-tab="list"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 12h18M12 3l3 9-3 9"/></svg>Seyahatler</a>
+    <a href="#/new" data-tab="new"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>Yeni seyahat</a>
+    <a href="#/settings" data-tab="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>Ayarlar</a>
+  </nav>
+  <dialog class="picker" id="picker" aria-labelledby="picker-title">
+    <div class="picker-in">
+      <div class="picker-head">
+        <div class="row"><h3 id="picker-title">Şehir seç</h3><button class="btn ghost" id="picker-close">Kapat</button></div>
+        <select id="picker-country" aria-label="Ülke"></select>
+        <input type="text" id="picker-q" placeholder="Şehir, havalimanı ya da kod ara (ör. Budapeşte, BUD)" autocomplete="off" aria-label="Ara">
+      </div>
+      <ul class="picker-list" id="picker-list"></ul>
+    </div>
+  </dialog>
+  <script src="app.js"></script>
+</body>
+</html>

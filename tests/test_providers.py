@@ -1,0 +1,104 @@
+"""Sağlayıcıların yanıt dönüştürme mantığı (ağa çıkmadan, örnek yanıtlarla)."""
+import fast_flights
+from fast_flights.model import Airport, CarbonEmission, Flights, SimpleDatetime, SingleFlight
+
+from radar.providers import google_flights as gf
+from radar.providers.base import FX, Budget, SearchRequest
+from radar.providers.db_rail import DBRailProvider
+from radar.providers.tcdd import TCDDProvider, norm
+
+SETTINGS = {"currency": "TRY", "language": "en-US"}
+
+
+def fx():
+    f = FX("TRY", {"EUR": 44.0})
+    f.rates["EUR"] = 44.0
+    return f
+
+
+def seg(a, b, d, dep, arr, arr_d=None, dur=120):
+    return SingleFlight(Airport(a, a), Airport(b, b), SimpleDatetime(d, dep), SimpleDatetime(arr_d or d, arr), dur, "A320")
+
+
+def test_google_conversion(monkeypatch):
+    res = fast_flights.ResultList([
+        Flights("multi", 3500, ["Pegasus"], [seg("ESB", "SAW", (2027, 3, 6), (6, 0), (7, 10), dur=70),
+                                             seg("SAW", "BUD", (2027, 3, 6), (8, 40), (9, 15), dur=155)],
+                CarbonEmission(1, 1)),
+        Flights("PC", None, ["Pegasus"], [seg("ESB", "BUD", (2027, 3, 6), (6, 0), (7, 0))], CarbonEmission(1, 1)),
+    ])
+    monkeypatch.setattr(fast_flights, "get_flights", lambda q: res)
+    p = gf.GoogleFlightsProvider(SETTINGS, Budget(10, (0, 0)), fx())
+    req = SearchRequest("ESB", "BUD", "2027-03-06", 1, "checked", 1, "TRY")
+    offers = p.search(req)
+    assert len(offers) == 1  # fiyatsız olan atlanır
+    o = offers[0]
+    assert (o.price, o.stops, o.depart, o.arrive, o.origin, o.destination) == (3500, 1, "06:00", "09:15", "ESB", "BUD")
+    assert o.duration_min == 70 + 155 + 90
+    assert o.bags_included is True
+    assert o.link.startswith("https://www.google.com/travel/flights/search?tfs=")
+    q = p._query(req)
+    assert q.checked_bags == 1 and q.carry_on_bags == 0 and q.currency == "TRY"
+
+
+def test_google_error_counts(monkeypatch):
+    def boom(q):
+        raise AttributeError("'NoneType' object has no attribute 'text'")
+    monkeypatch.setattr(fast_flights, "get_flights", boom)
+    p = gf.GoogleFlightsProvider(SETTINGS, Budget(10, (0, 0)), fx())
+    req = SearchRequest("ESB", "BUD", "2027-03-06", 1, "none", None, "TRY")
+    for _ in range(3):
+        try:
+            p.search(req)
+        except Exception:
+            pass
+    assert p.consecutive_failures == 3
+
+
+def test_db_parse(monkeypatch):
+    p = DBRailProvider(SETTINGS, Budget(10, (0, 0)), fx())
+    p._stations = {"budapest": {"id": "A=1@O=Budapest-Keleti@L=5500017@", "name": "Budapest-Keleti"},
+                   "wien": {"id": "A=1@O=Wien Hbf@L=8103000@", "name": "Wien Hbf"}}
+
+    class R:
+        ok = True
+
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"intervalle": [{"verbindungen": [{
+                "verbindung": {
+                    "verbindungsAbschnitte": [
+                        {"verkehrsmittel": {"typ": "PUBLICTRANSPORT", "name": "RJX 62"},
+                         "abfahrtsZeitpunkt": "2027-03-07T08:40:00", "ankunftsZeitpunkt": "2027-03-07T11:19:00"}],
+                    "umstiegsAnzahl": 0, "verbindungsDauerInSeconds": 9540},
+                "angebotsPreis": {"betrag": 19.9, "waehrung": "EUR"}}]}]}
+
+    monkeypatch.setattr(p.session, "post", lambda *a, **k: R())
+    offers = p.search(SearchRequest("Budapest", "Wien", "2027-03-07", 1, "checked", 1, "TRY"))
+    assert len(offers) == 1
+    o = offers[0]
+    assert round(o.price, 1) == round(19.9 * 44, 1)
+    assert (o.depart, o.arrive, o.stops, o.duration_min, o.mode) == ("08:40", "11:19", 0, 159, "train")
+
+
+def test_tcdd_resolve_and_parse(monkeypatch):
+    monkeypatch.setenv("TCDD_TOKEN", "x")
+    p = TCDDProvider(SETTINGS, Budget(10, (0, 0)), fx())
+    assert norm("İstanbul") == "istanbul" and norm("ESKİŞEHİR") == "eskisehir"
+    assert p.resolve("Ankara")[0]["name"] == "ANKARA GAR"
+    assert p.resolve("İstanbul")[0]["name"] == "İSTANBUL(PENDİK)"
+    assert p.resolve("Eskişehir")[0]["name"] == "ESKİŞEHİR"
+    data = {"trainLegs": [{"trainAvailabilities": [
+        {"minPrice": 930, "trains": [{"commercialName": "YHT ANKARA - İSTANBUL",
+                                      "trainSegments": [{"departureTime": "2027-03-06T06:00:00",
+                                                         "arrivalTime": "2027-03-06T10:15:00"}],
+                                      "cabinClassAvailabilities": [{"availabilityCount": 12}]}]},
+        {"minPrice": 800, "trains": [{"commercialName": "DOLU", "trainSegments": [],
+                                      "cabinClassAvailabilities": [{"availabilityCount": 0}]}]},
+    ]}]}
+    monkeypatch.setattr(p, "_post", lambda *a: data)
+    offers = p.search(SearchRequest("Ankara", "İstanbul", "2027-03-06", 2, "checked", 1, "TRY"))
+    assert len(offers) == 1
+    assert offers[0].price == 1860 and offers[0].depart == "06:00" and offers[0].duration_min == 255

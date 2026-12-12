@@ -1,0 +1,144 @@
+"""config/trips.json ve config/settings.json dosyalarını okur ve doğrular."""
+from __future__ import annotations
+
+import calendar
+import json
+from datetime import date
+from pathlib import Path
+
+from .models import BAGS, MODES, Place, Stop, Trip, TripError
+
+ROOT = Path(__file__).resolve().parent.parent
+
+DEFAULT_SETTINGS: dict = {
+    "currency": "TRY",
+    "language": "en-US",
+    "flight_provider": "google",  # google | serpapi
+    "serpapi_fallback": True,  # Google bozulursa ve SERPAPI_KEY varsa SerpApi'ye geç
+    "train_providers": ["db", "tcdd"],
+    "max_requests_per_run": 400,
+    "request_delay_seconds": [1.5, 3.5],
+    "top_n": 5,
+    "notify": {
+        "on_first_result": True,
+        "drop_percent": 5,
+        "on_new_low": True,
+        "daily_summary": False,
+    },
+    "fx_fallback": {"EUR": 44.0, "USD": 41.0, "HUF": 0.115, "CZK": 1.75, "PLN": 10.3, "CHF": 47.0, "GBP": 52.0},
+    "app_url": "",
+}
+
+
+def load_json(path: Path, default):
+    if not path.exists():
+        return default
+    with path.open(encoding="utf-8") as f:
+        return json.load(f)
+
+
+def load_settings(root: Path = ROOT) -> dict:
+    user = load_json(root / "config" / "settings.json", {})
+    s = json.loads(json.dumps(DEFAULT_SETTINGS))
+    for k, v in user.items():
+        if isinstance(v, dict) and isinstance(s.get(k), dict):
+            s[k].update(v)
+        else:
+            s[k] = v
+    s["currency"] = str(s.get("currency") or "TRY").upper()
+    return s
+
+
+def _parse_date(value: str, what: str) -> date:
+    try:
+        return date.fromisoformat(value)
+    except (TypeError, ValueError) as e:
+        raise TripError(f"{what} geçersiz tarih: {value!r}") from e
+
+
+def _places(items, what: str) -> list[Place]:
+    if not items:
+        raise TripError(f"{what} için en az bir şehir seçilmeli")
+    places = [Place.from_dict(p) for p in items]
+    for p in places:
+        if not p.airports and not p.rail:
+            raise TripError(f"{what}: '{p.label}' için havalimanı ya da istasyon yok")
+    return places
+
+
+def parse_trip(d: dict) -> Trip:
+    tid = str(d.get("id") or "").strip()
+    if not tid:
+        raise TripError("seyahatin id alanı boş")
+    win = d.get("window") or {}
+    mode = win.get("mode", "range")
+    if mode == "month":
+        try:
+            y, m = (int(x) for x in str(win["month"]).split("-")[:2])
+        except (KeyError, ValueError) as e:
+            raise TripError("ay seçimi YYYY-MM biçiminde olmalı") from e
+        start = date(y, m, 1)
+        end = date(y, m, calendar.monthrange(y, m)[1])
+    else:
+        start = _parse_date(win.get("start"), "başlangıç")
+        end = _parse_date(win.get("end"), "bitiş")
+    if end < start:
+        raise TripError("bitiş tarihi başlangıçtan önce olamaz")
+
+    route = d.get("route") or {}
+    origins = _places(route.get("origins"), "Kalkış")
+    destinations = _places(route.get("destinations"), "Dönüş varışı")
+    stops_raw = route.get("stops") or []
+    if not stops_raw:
+        raise TripError("en az bir durak (gidilecek şehir) gerekli")
+    stops = []
+    for i, s in enumerate(stops_raw, 1):
+        days = int(s.get("stay_days") or 0)
+        if days < 1:
+            raise TripError(f"{i}. durak için konaklama en az 1 gün olmalı")
+        stops.append(Stop(places=_places(s.get("places"), f"{i}. durak"), stay_days=days))
+
+    modes = list(route.get("modes") or [])
+    modes += ["flight"] * (len(stops) + 1 - len(modes))
+    modes = modes[: len(stops) + 1]
+    for m in modes:
+        if m not in MODES:
+            raise TripError(f"bilinmeyen ulaşım türü: {m}")
+
+    bags = d.get("bags", "checked")
+    if bags not in BAGS:
+        raise TripError(f"bilinmeyen valiz seçeneği: {bags}")
+
+    max_stops = d.get("max_stops", 1)
+    target = d.get("target_price")
+    return Trip(
+        id=tid,
+        name=d.get("name") or tid,
+        active=bool(d.get("active", True)),
+        window_start=start,
+        window_end=end,
+        window_mode=mode,
+        flex_days=max(0, min(int(d.get("flex_days", 2)), 7)),
+        origins=origins,
+        stops=stops,
+        destinations=destinations,
+        modes=modes,
+        stay_variation=max(0, min(int(d.get("stay_variation", 1)), 2)),
+        bags=bags,
+        passengers=max(1, min(int(d.get("passengers", 1)), 9)),
+        max_stops=None if max_stops in (None, "", -1) else int(max_stops),
+        target_price=float(target) if target not in (None, "") else None,
+        raw=d,
+    )
+
+
+def load_trips(root: Path = ROOT) -> tuple[list[Trip], list[dict]]:
+    """(geçerli seyahatler, hata listesi) döner; hatalı bir seyahat diğerlerini durdurmaz."""
+    data = load_json(root / "config" / "trips.json", {"trips": []})
+    trips, errors = [], []
+    for d in data.get("trips", []):
+        try:
+            trips.append(parse_trip(d))
+        except (TripError, TypeError, ValueError) as e:
+            errors.append({"trip_id": d.get("id"), "name": d.get("name"), "error": str(e)})
+    return trips, errors

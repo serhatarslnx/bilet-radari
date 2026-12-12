@@ -1,0 +1,70 @@
+name: Bilet Radarı tarama
+
+on:
+  schedule:
+    - cron: "23 3 * * *"   # her gün 06:23 (Türkiye saati); sıklığı buradan değiştirebilirsin
+  workflow_dispatch:
+    inputs:
+      trip:
+        description: "Yalnızca bu seyahati tara (id). Boş bırakılırsa hepsi taranır."
+        required: false
+        default: ""
+  push:
+    branches: [main]
+    paths: ["config/**"]    # uygulamadan seyahat kaydedilince tarama kendiliğinden başlar
+
+permissions:
+  contents: write
+
+concurrency:
+  group: radar
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Bağımlılıklar
+        run: pip install -r requirements.txt
+
+      - name: Tara
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          NTFY_SERVER: ${{ secrets.NTFY_SERVER }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          MAIL_TO: ${{ secrets.MAIL_TO }}
+          MAIL_FROM: ${{ secrets.MAIL_FROM }}
+          SERPAPI_KEY: ${{ secrets.SERPAPI_KEY }}
+          TCDD_TOKEN: ${{ secrets.TCDD_TOKEN }}
+          APP_URL: ${{ vars.APP_URL }}
+          TRIP: ${{ github.event.inputs.trip }}
+        run: |
+          export APP_URL="${APP_URL:-https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/}"
+          python -m radar --trip "${TRIP:-}"
+
+      - name: Sonuçları kaydet
+        if: always()
+        run: |
+          git config user.name "bilet-radari"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/
+          if git diff --cached --quiet; then echo "Değişiklik yok"; exit 0; fi
+          git commit -m "Tarama sonuçları $(TZ=Europe/Istanbul date '+%Y-%m-%d %H:%M')"
+          for i in 1 2 3; do
+            git pull --rebase --autostash && git push && exit 0
+            sleep 5
+          done
+          exit 1
