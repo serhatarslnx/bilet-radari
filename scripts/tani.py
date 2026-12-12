@@ -1,64 +1,58 @@
-"""Geçici tanı betiği: tren kaynaklarına GitHub sunucusundan erişilebiliyor mu?"""
+"""Geçici tanı betiği (2): genel tren kaynakları GitHub sunucusundan çalışıyor mu?"""
 import json
 
 import requests
 
 UA = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0 Safari/537.36",
-      "Accept": "application/json, text/plain, */*", "Accept-Language": "en"}
+      "Accept": "application/json, text/plain, */*", "Accept-Language": "en-GB,en;q=0.9"}
 
 
-def show(name, r):
-    body = r.text[:500].replace("\n", " ")
-    print(f"### {name}: HTTP {r.status_code} {r.headers.get('content-type', '')}\n    {body}\n")
+def out(name, r):
+    print(f">>> {name}: HTTP {r.status_code} {r.headers.get('content-type', '')}")
+    print("    " + r.text[:700].replace("\n", " "))
 
 
-def tryget(name, url, **kw):
-    try:
-        r = requests.get(url, headers={**UA, **kw.pop("headers", {})}, timeout=30, **kw)
-        show(name, r)
-        return r
-    except Exception as e:  # noqa: BLE001
-        print(f"### {name}: HATA {e}\n")
+s = requests.Session()
+s.headers.update(UA)
 
+# Trainline: konum + sefer arama
+try:
+    r = s.get("https://www.thetrainline.com/api/locations-search/v2/search",
+              params={"searchTerm": "Bratislava", "locale": "en-GB"}, timeout=30)
+    out("trainline konum Bratislava", r)
+    a = r.json()["searchLocations"][0]["code"]
+    r = s.get("https://www.thetrainline.com/api/locations-search/v2/search",
+              params={"searchTerm": "Prague", "locale": "en-GB"}, timeout=30)
+    b = r.json()["searchLocations"][0]["code"]
+    print("    kodlar", a, b)
+    body = {
+        "passengers": [{"id": "p1", "dateOfBirth": "1990-01-01", "cardIds": []}],
+        "isEurope": True, "cards": [],
+        "transitDefinitions": [{"direction": "outward", "origin": a, "destination": b,
+                                "journeyDate": {"type": "departAfter", "time": "2027-03-07T00:00:00"}}],
+        "type": "single", "maximumJourneys": 5, "includeRealtime": False,
+        "transportModes": ["mixed"], "directSearch": False,
+        "composition": ["through", "interchangeSplit"],
+    }
+    r = s.post("https://www.thetrainline.com/api/journey-search/", json=body, timeout=40,
+               headers={"Content-Type": "application/json", "x-version": "4.43.30000",
+                        "Origin": "https://www.thetrainline.com", "Referer": "https://www.thetrainline.com/"})
+    out("trainline sefer arama", r)
+except Exception as e:  # noqa: BLE001
+    print(">>> trainline HATA", e)
 
-# RegioJet
-RJ = "https://brn-ybus-pubapi.sa.cz/restapi"
-h = {"X-Lang": "en", "X-Currency": "EUR"}
-r = tryget("regiojet locations", f"{RJ}/consts/locations", headers=h)
-ids = {}
-if r is not None and r.ok:
-    try:
-        data = r.json()
-        for country in data:
-            for city in country.get("cities", []):
-                if city.get("name") in ("Prague", "Bratislava", "Budapest", "Vienna", "Brno"):
-                    ids[city["name"]] = city["id"]
-                    print("   city", city["name"], city["id"], "stations:",
-                          [(s.get("id"), s.get("name")) for s in city.get("stations", [])][:4])
-        print("   örnek şehir kaydı:", json.dumps(data[0]["cities"][0])[:400])
-    except Exception as e:  # noqa: BLE001
-        print("   json hatası", e)
-if "Bratislava" in ids and "Prague" in ids:
-    for a, b in (("Budapest", "Bratislava"), ("Bratislava", "Prague")):
-        if a not in ids or b not in ids:
-            continue
-        r = tryget(f"regiojet search {a}->{b}", f"{RJ}/routes/search/simple", headers=h, params={
-            "tariffs": "REGULAR", "fromLocationType": "CITY", "fromLocationId": ids[a],
-            "toLocationType": "CITY", "toLocationId": ids[b], "departureDate": "2027-03-07"})
-        if r is not None and r.ok:
-            js = r.json()
-            routes = js.get("routes", [])
-            print("   rota sayısı", len(routes), "anahtarlar", list(js.keys()))
-            for x in routes[:3]:
-                print("   ", json.dumps(x)[:600])
+# FlixBus / FlixTrain
+try:
+    r = s.get("https://global.api.flixbus.com/search/autocomplete/cities",
+              params={"q": "Bratislava", "lang": "en", "country": "", "flixbus_cities_only": "false"}, timeout=30)
+    out("flixbus şehir", r)
+except Exception as e:  # noqa: BLE001
+    print(">>> flixbus HATA", e)
 
-# Omio öneri (yer kimliği) uç noktaları
-for u in ("https://www.omio.com/suggester-api/v5/position?term=Bratislava&locale=en",
-          "https://www.omio.com/GoEuroAPI/rest/api/v5/position?term=Bratislava&locale=en"):
-    tryget("omio " + u.split("/")[3], u)
-
-# ÖBB ve Trainline erişim durumu
-tryget("oebb init", "https://shop.oebbtickets.at/api/domain/v1/init")
-tryget("oebb tickets init", "https://tickets.oebb.at/api/domain/v3/init?userId=anonym-tani-1")
-tryget("trainline locations", "https://www.thetrainline.com/api/locations-search/v2/search?searchTerm=Prague&locale=en-GB")
-tryget("db orte", "https://int.bahn.de/web/api/reiseloesung/orte?suchbegriff=Budapest&typ=HALTESTELLEN&limit=2")
+# Omio rota sayfası (yer kimliği için)
+try:
+    r = s.get("https://www.omio.com/trains/bratislava/prague", timeout=30, headers={"Accept": "text/html"})
+    print(f">>> omio rota sayfası: HTTP {r.status_code}, 'Just a moment' var mı: {'Just a moment' in r.text}, "
+          f"semantic-key var mı: {'goeuro-page-semantic-key' in r.text}")
+except Exception as e:  # noqa: BLE001
+    print(">>> omio HATA", e)
