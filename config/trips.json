@@ -220,6 +220,97 @@
       "passengers": 1,
       "max_stops": 1,
       "target_price": null
+    },
+    {
+      "id": "prag-bratislava-budapeste-24gi",
+      "name": "Prag Bratislava Budapeşte ",
+      "active": true,
+      "window": {
+        "mode": "range",
+        "start": "2027-03-04",
+        "end": "2027-03-13"
+      },
+      "flex_days": 2,
+      "route": {
+        "origins": [
+          {
+            "id": "city:ESB",
+            "label": "Ankara",
+            "country": "TR",
+            "airports": [
+              "ESB"
+            ],
+            "rail": "Ankara"
+          }
+        ],
+        "stops": [
+          {
+            "places": [
+              {
+                "id": "city:PRG",
+                "label": "Prag",
+                "country": "CZ",
+                "airports": [
+                  "PRG"
+                ],
+                "rail": "Praha"
+              }
+            ],
+            "stay_days": 5
+          },
+          {
+            "places": [
+              {
+                "id": "city:BTS",
+                "label": "Bratislava",
+                "country": "SK",
+                "airports": [
+                  "BTS"
+                ],
+                "rail": "Bratislava"
+              }
+            ],
+            "stay_days": 1
+          },
+          {
+            "places": [
+              {
+                "id": "city:PRG",
+                "label": "Prag",
+                "country": "CZ",
+                "airports": [
+                  "PRG"
+                ],
+                "rail": "Praha"
+              }
+            ],
+            "stay_days": 5
+          }
+        ],
+        "destinations": [
+          {
+            "id": "city:ESB",
+            "label": "Ankara",
+            "country": "TR",
+            "airports": [
+              "ESB"
+            ],
+            "rail": "Ankara"
+          }
+        ],
+        "modes": [
+          "flight",
+          "train",
+          "flight",
+          "flight"
+        ]
+      },
+      "stay_variation": 1,
+      "bags": "checked",
+      "passengers": 1,
+      "max_stops": 1,
+      "target_price": null,
+      "frequency": "daily"
     }
   ]
 }
