@@ -108,8 +108,11 @@ function parseSong(text) {
       const lead = tok.startsWith("|"), trail = tok.endsWith("|");
       tok = tok.replace(/\|/g, "");
       if (lead) bars.push(beat);
+      const bOpen = tok.startsWith("["), bClose = tok.endsWith("]"); // elle kiriş grubu: [Fa5:1/2 Mi5:1/2 Re5:1/2]
+      tok = tok.replace(/[\[\]]/g, "");
+      if (!tok) continue;
       let r;
-      if ((r = tok.match(REST))) { const dur = parseDur(r[2]); notes.push({ c: null, dur, beat, line: lines.length }); beat += dur; if (trail) bars.push(beat); continue; }
+      if ((r = tok.match(REST))) { const dur = parseDur(r[2]); notes.push({ c: null, dur, beat, line: lines.length, bOpen, bClose }); beat += dur; if (trail) bars.push(beat); continue; }
       if ((r = tok.match(TOKEN))) {
         const li = LETTER[r[1].toLowerCase()];
         const accV = r[2] ? ACC[r[2]] ?? ACC[r[2].toLowerCase()] ?? 0 : 0;
@@ -122,7 +125,7 @@ function parseSong(text) {
         const tz = r[6] ? (/[↓d]/i.test(r[6]) ? "↓" : "↑") : null;
         if (!(dur > 0)) { errors.push(`Satır ${ln + 1}: "${tok}" süresi okunamadı`); continue; }
         const oct = 4 + Math.round((c - st) / 1200);
-        const n = { c, dur, beat, line: lines.length, label: LET_NAME[li] + ACC_TXT[accV], key: `${LET_LATIN[li]}/${oct}`, vfAcc: ACC_VF[accV], tie: !!r[7], fing, tz };
+        const n = { c, dur, beat, line: lines.length, label: LET_NAME[li] + ACC_TXT[accV], key: `${LET_LATIN[li]}/${oct}`, vfAcc: ACC_VF[accV], tie: !!r[7], fing, tz, bOpen, bClose };
         const p = notes[notes.length - 1];
         if (p && p.tie && p.c === c) n.tied = true; // bağ: önceki notanın devamı
         notes.push(n); prev = c; beat += dur;
@@ -771,7 +774,20 @@ function renderRow(L, ri, W, dpr) {
     const voice = new VF.Voice({ num_beats: 4, beat_value: 4 }).setMode(VF.Voice.Mode.SOFT);
     voice.addTickables(vnotes);
     let beams = [];
-    try { beams = VF.Beam.generateBeams(vnotes, { groups: song.usul.den === 8 ? [new VF.Fraction(3, 8)] : [new VF.Fraction(1, 4)] }); } catch { }
+    const explicit = song.notes.slice(m.start, m.end).some((n) => n.bOpen);
+    if (explicit) { // notadaki kiriş grupları aynen
+      let g = null;
+      for (let i = m.start; i < m.end; i++) {
+        const n = song.notes[i];
+        if (n.bOpen) g = [];
+        if (g && n.c != null && vfDuration(n.dur).dur.match(/^(8|16|32)$/)) g.push(vnotes[i - m.start]);
+        if (n.bClose && g) { if (g.length > 1) try { beams.push(new VF.Beam(g, true)); } catch { } g = null; }
+      }
+    } else {
+      // standart dizgi: 4/4 ve 2/4'te yarım ölçü (senkoplar görünür kalır), 3/4'te vuruş, x/8'de usul gruplaması
+      const U = song.usul, grp = U.den === 8 ? [new VF.Fraction(3, 8)] : U.num % 2 === 0 ? [new VF.Fraction(2, 4)] : [new VF.Fraction(1, 4)];
+      try { beams = VF.Beam.generateBeams(vnotes, { groups: grp }); } catch { }
+    }
     new VF.Formatter().joinVoices([voice]).format([voice], Math.max(20, m.width - (st.getNoteStartX() - m.x) - 14));
     voice.draw(vctx, st);
     beams.forEach((b) => b.setContext(vctx).draw());
@@ -1092,6 +1108,9 @@ const FORMAT_DOC = `UYGULAMANIN NOTA BİÇİMİ
   Parmak: 0 boş tel, 1 işaret, 2 orta, 3 yüzük, 4 serçe, 5 başparmak (üst teldeki nota). Ör: Fa5:1/2@4u  Sib4:1/2@5d  La4:1@0d
   Yalnız tezene yazılıysa: Re5:1@d ; bağ varsa ~ en sona: Re5:1@2d~
 - Düzen ve akort notada yazılıysa başlık olarak ekle: "Düzen: Kara" (kara/bozuk düzen) ya da "Düzen: Bağlama"; "Akort: Do-Fa-Sib" (alt-orta-üst telin gerçek sesleri; yazı yine alt tel boşu = La4 olacak şekilde).
+- Ritmi notada nasıl yazılmışsa öyle yaz: senkopları (es + vuruş dışı başlayan notalar, vuruşu aşan notalar, bağlar) düzeltme, sadeleştirme. Esleri atlama.
+- Perdeyi portedeki nota başının yerinden oku; nota üstündeki yazılı ad ile çelişirse porteye ve parmak numarasına güven.
+- Kiriş grupları: notada birbirine bağlı (kirişli) sekizlik/onaltılıkları köşeli parantezle yaz: [Fa5:1/2@4u Mi5:1/2@3d Re5:1/2@2u]. Tek başına (bayraklı) notayı paranteze alma.
 - Tekrar işaretleri (|: :|) ve 1./2. dönüşler (volta) açılarak, çalınış sırasıyla yazılır.
 - İcra notu: satırın üstüne "// ..." (hangi tel, tezene, süsleme, çarpma).
 Çalgı: uzun sap bağlama (alt tel La, melodi çoğunlukla alt telde).`;
