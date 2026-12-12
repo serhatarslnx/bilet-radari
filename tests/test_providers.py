@@ -27,7 +27,7 @@ def test_google_conversion(monkeypatch):
                 CarbonEmission(1, 1)),
         Flights("PC", None, ["Pegasus"], [seg("ESB", "BUD", (2027, 3, 6), (6, 0), (7, 0))], CarbonEmission(1, 1)),
     ])
-    monkeypatch.setattr(fast_flights, "get_flights", lambda q: res)
+    monkeypatch.setattr(fast_flights, "get_flights", lambda q, **k: res)
     p = gf.GoogleFlightsProvider(SETTINGS, Budget(10, (0, 0)), fx())
     req = SearchRequest("ESB", "BUD", "2027-03-06", 1, "checked", 1, "TRY")
     offers = p.search(req)
@@ -42,7 +42,7 @@ def test_google_conversion(monkeypatch):
 
 
 def test_google_error_counts(monkeypatch):
-    def boom(q):
+    def boom(q, **k):
         raise AttributeError("'NoneType' object has no attribute 'text'")
     monkeypatch.setattr(fast_flights, "get_flights", boom)
     monkeypatch.setattr(gf.time, "sleep", lambda s: None)
@@ -60,7 +60,7 @@ def test_google_error_counts(monkeypatch):
 def test_google_retry_recovers(monkeypatch):
     calls = {"n": 0}
 
-    def flaky(q):
+    def flaky(q, **k):
         calls["n"] += 1
         if calls["n"] == 1:
             raise AttributeError("'NoneType' object has no attribute 'text'")
@@ -119,3 +119,29 @@ def test_tcdd_resolve_and_parse(monkeypatch):
     offers = p.search(SearchRequest("Ankara", "İstanbul", "2027-03-06", 2, "checked", 1, "TRY"))
     assert len(offers) == 1
     assert offers[0].price == 1860 and offers[0].depart == "06:00" and offers[0].duration_min == 255
+
+
+def test_session_fetch_follows_sgsync(monkeypatch):
+    class Res:
+        def __init__(self, url, text):
+            self.url, self.text = url, text
+
+    class FakeClient:
+        def __init__(self):
+            self.calls = []
+
+        def get(self, url, params=None):
+            self.calls.append((url, params))
+            if len(self.calls) == 1:
+                return Res("https://www.google.com/sgsync?url=https://www.google.com/travel/flights?tfs%3DABC%26curr%3DTRY&sig=x",
+                           "<html>sync</html>")
+            return Res(url, '<script class="ds:1">data</script>')
+
+    f = gf.session_fetcher()
+    fake = FakeClient()
+    f._client = fake
+    q = gf.GoogleFlightsProvider(SETTINGS, Budget(10, (0, 0)), fx())._query(
+        SearchRequest("ESB", "BUD", "2027-03-06", 1, "checked", 1, "TRY"))
+    html = f.fetch_html(q)
+    assert "ds:1" in html
+    assert fake.calls[1][0] == "https://www.google.com/travel/flights?tfs=ABC&curr=TRY"

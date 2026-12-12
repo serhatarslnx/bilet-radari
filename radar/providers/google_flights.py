@@ -9,10 +9,46 @@ from __future__ import annotations
 import random
 import time
 from datetime import datetime, timedelta
-from urllib.parse import urlencode
+from urllib.parse import parse_qs, urlencode, urlparse
 
 from ..models import Offer
 from .base import Provider, ProviderError, SearchRequest, log
+
+
+URL = "https://www.google.com/travel/flights"
+
+
+def session_fetcher():
+    """Çerezleri koruyan tek bir oturumla Google Flights sayfasını getiren entegrasyon.
+
+    fast-flights her sorguda yeni bir oturum açıyor; Google bazı yeni oturumları önce bir
+    "sgsync" ara sayfasına yönlendiriyor ve o sayfada uçuş verisi olmuyor. Aynı oturumu
+    sürdürmek ve ara sayfaya düşünce asıl adresi yeniden istemek bu sorunu gideriyor.
+    """
+    from fast_flights.integrations.base import FetchIntegration
+
+    class SessionFetch(FetchIntegration):
+        def __init__(self):
+            self._client = None
+
+        def client(self):
+            if self._client is None:
+                from primp import Client
+                self._client = Client(impersonate="chrome_145", impersonate_os="macos", referer=True,
+                                      cookie_store=True, timeout=60)
+            return self._client
+
+        def fetch_html(self, q, /) -> str:
+            params = q.params() if hasattr(q, "params") else {"q": q}
+            res = self.client().get(URL, params=params)
+            final = str(getattr(res, "url", "") or "")
+            if "sgsync" in final:
+                target = parse_qs(urlparse(final).query).get("url", [None])[0]
+                log.debug("google: sgsync ara sayfası, asıl adres yeniden isteniyor")
+                res = self.client().get(target) if target else self.client().get(URL, params=params)
+            return res.text
+
+    return SessionFetch()
 
 
 def _fmt_time(t: tuple[int, int]) -> str:
@@ -26,6 +62,13 @@ class GoogleFlightsProvider(Provider):
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
         self.consecutive_failures = 0
+        self._fetcher = None
+
+    @property
+    def fetcher(self):
+        if self._fetcher is None:
+            self._fetcher = session_fetcher()
+        return self._fetcher
 
     def _query(self, req: SearchRequest):
         from fast_flights import FlightQuery, Passengers, create_query
@@ -57,7 +100,7 @@ class GoogleFlightsProvider(Provider):
         for attempt in (1, 2):
             self.budget.take()
             try:
-                result = get_flights(q)
+                result = get_flights(q, integration=self.fetcher)
                 break
             except FlightsNotFound:
                 self.consecutive_failures = 0
