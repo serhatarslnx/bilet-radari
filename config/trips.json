@@ -403,6 +403,96 @@
       "max_stops": 1,
       "target_price": null,
       "frequency": "daily"
+    },
+    {
+      "id": "kurban-bayrami-to76",
+      "name": "Kurban Bayramı",
+      "active": true,
+      "window": {
+        "mode": "range",
+        "start": "2027-05-15",
+        "end": "2027-05-22"
+      },
+      "flex_days": 2,
+      "route": {
+        "origins": [
+          {
+            "id": "city:ESB",
+            "label": "Ankara",
+            "country": "TR",
+            "airports": [
+              "ESB"
+            ],
+            "rail": "Ankara"
+          }
+        ],
+        "stops": [
+          {
+            "places": [
+              {
+                "id": "city:MIL",
+                "label": "Milano",
+                "country": "IT",
+                "airports": [
+                  "BGY",
+                  "LIN",
+                  "MXP"
+                ],
+                "rail": "Milano"
+              },
+              {
+                "id": "city:PRG",
+                "label": "Prag",
+                "country": "CZ",
+                "airports": [
+                  "PRG"
+                ],
+                "rail": "Praha"
+              },
+              {
+                "id": "city:MAD",
+                "label": "Madrid",
+                "country": "ES",
+                "airports": [
+                  "MAD"
+                ],
+                "rail": "Madrid"
+              },
+              {
+                "id": "city:LIS",
+                "label": "Lizbon",
+                "country": "PT",
+                "airports": [
+                  "LIS"
+                ],
+                "rail": "Lisboa"
+              }
+            ],
+            "stay_days": 6
+          }
+        ],
+        "destinations": [
+          {
+            "id": "city:ESB",
+            "label": "Ankara",
+            "country": "TR",
+            "airports": [
+              "ESB"
+            ],
+            "rail": "Ankara"
+          }
+        ],
+        "modes": [
+          "flight",
+          "flight"
+        ]
+      },
+      "stay_variation": 1,
+      "bags": "checked",
+      "passengers": 1,
+      "max_stops": 1,
+      "target_price": null,
+      "frequency": "daily"
     }
   ]
 }
