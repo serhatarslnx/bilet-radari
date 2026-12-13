@@ -78,7 +78,7 @@
           <li><b>Ayarlar → Akort kalibrasyonu</b>: alt teli (La) boş çal. Uygulama sazının akordunu öğrenir. Uzun sap bağlama için ayarlıdır (bağlama düzeni: alt La, orta Sol, üst Re). Hangi ahenkte çaldığın fark etmez.</li>
           <li><b>Parçalar → Nota görseli yükle</b>: notanın JPEG fotoğrafını seç; yapay zekâ porteyi okuyup parçayı kurar. Ya da notaları elle yaz/yapıştır. Her satır küçük bir parça olur, <code>## Bölüm</code> başlıkları büyük parçaları ayırır.</li>
           <li><b>Doğru icrayı dinle</b>: parçayı doğru tempoda çalar. Notalar akar, sapta basılacak perde yanar.</li>
-          <li><b>Çalmaya başla</b>: <i>Bekleyen</i> modda sen doğru basana kadar bekler. <i>Tempolu</i> modda metronomla akar, zamanında basmadığın notayı kaçırılmış sayar.</li>
+          <li><b>Çalmaya başla</b>: <i>Bekleyen</i> modda sen doğru basana kadar bekler. <i>Tempolu</i> modda metronomla akar, zamanında basmadığın notayı kaçırılmış sayar; nota sürelerini de denetler: erken/geç vuruş ya da uzun notayı bölmek <span style="color:#2b6fd6">mavi</span> işaretlenir ve hata sayılır.</li>
           <li>Ayarlardaki doğruluk ve tekrar şartını tutturunca parça tamamlanır ve sıradakine geçilir. Önce küçük parçalar, sonra büyük parçalar, en son parçanın tamamı çalışılır.</li>
           <li>Yanlış bastığın her nota hata defterine yazılır. <b>Hatalı yerleri çalış</b> en çok hata yaptığın yeri ayrıca çalıştırır.</li>
         </ol>
@@ -149,6 +149,8 @@
         <label class="chk"><input type="checkbox" id="s-fill"> Uzun notaları tezene tekrarıyla doldur</label>
       </fieldset>
       <fieldset><legend>Geçme şartı</legend>
+        <label class="chk"><input type="checkbox" id="s-rhythm"> Nota sürelerini de denetle (Tempolu mod): zamanında vuruş, uzun notayı bölmeme</label>
+        <label>Ritim toleransı (ms, en çok) <input type="number" id="s-rtol" min="40" max="250" step="10"></label>
         <label>En az doğruluk (%) <input type="number" id="s-pass" min="50" max="100" step="5"></label>
         <label>Kaç kez tutturulsun <input type="number" id="s-count" min="1" max="10"></label>
       </fieldset>

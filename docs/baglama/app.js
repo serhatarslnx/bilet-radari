@@ -15,7 +15,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<
 
 /* ======================= Ayarlar ======================= */
 const DEFAULTS = { apiKey: "", model: "claude-opus-5-5", offset: -1200, tol: 35, octFree: true, gate: 0.01, latency: 80,
-  passAcc: 90, passCount: 2, neck: "uzun", duzen: "baglama", dem: true, fill: false, verify: true, akort: "Do-Fa-Sib", uclu: "duu", tzSheet: false, ghRepo: "", ghToken: "" };
+  passAcc: 90, passCount: 2, neck: "uzun", duzen: "baglama", dem: true, fill: false, verify: true, akort: "Do-Fa-Sib", uclu: "duu", tzSheet: false, ghRepo: "", ghToken: "", rhythm: true, rtol: 110 };
 let S = { ...DEFAULTS, ...LS.get("settings", {}) };
 const saveSettings = () => LS.set("settings", S);
 
@@ -466,13 +466,14 @@ function yin(x, sr) {
   return { f: sr / (tau + (den ? (a - c) / (2 * den) : 0)), clarity: 1 - b };
 }
 const fold = (d) => ((d % 1200) + 1800) % 1200 - 600;
-const det = { rms: 0, slow: 0, lastOnset: 0, hist: [], stable: null, lastStable: null, event: 0 };
+const det = { rms: 0, slow: 0, lastOnset: 0, hist: [], stable: null, lastStable: null, event: 0, onsets: [] };
+const addOnset = (t) => { det.onsets.push(t); if (det.onsets.length > 400) det.onsets.splice(0, 100); };
 function analyse(now) {
   if (!analyser) return;
   analyser.getFloatTimeDomainData(tbuf);
   let s = 0; for (let i = 0; i < tbuf.length; i++) s += tbuf[i] * tbuf[i];
   const rms = Math.sqrt(s / tbuf.length); det.rms = rms;
-  if (rms > det.slow * 1.6 && rms > S.gate * 1.5 && now - det.lastOnset > 0.09) { det.lastOnset = now; det.event++; }
+  if (rms > det.slow * 1.6 && rms > S.gate * 1.5 && now - det.lastOnset > 0.09) { det.lastOnset = now; det.event++; addOnset(now); }
   det.slow = det.slow * 0.93 + rms * 0.07;
   let c = null;
   if (rms > S.gate) { const p = yin(tbuf, ac.sampleRate); if (p && p.clarity > 0.8) c = 1200 * Math.log2(p.f / 440) - (calib ? 0 : effOffset()); }
@@ -480,7 +481,7 @@ function analyse(now) {
   const last = det.hist.slice(-3);
   if (last.every((v) => v != null) && Math.max(...last) - Math.min(...last) < 40) {
     const st = last.slice().sort((a, b) => a - b)[1];
-    if (det.lastStable != null && Math.abs(fold(st - det.lastStable)) > 70) det.event++; // çekme/hammer-on
+    if (det.lastStable != null && Math.abs(fold(st - det.lastStable)) > 70) { det.event++; if (now - det.lastOnset > 0.09) { det.lastOnset = now; addOnset(now - 0.03); } } // çekme/hammer-on: yeni nota başlangıcı
     det.stable = st; det.lastStable = st;
   } else det.stable = null;
   if (c == null && rms < S.gate) det.lastStable = null;
@@ -582,7 +583,7 @@ function resetRun() {
   run.statuses = new Array(song.notes.length).fill(null); run.ver++;
   run.idx = nextPlayable(step ? step.start : 0);
   run.viewBeat = step ? song.notes[step.start]?.beat ?? 0 : 0;
-  run.mistakes = 0; run.ok = 0; run.done = 0;
+  run.mistakes = 0; run.ok = 0; run.done = 0; run.rhythmBad = 0; run.pitchBad = 0;
 }
 function nextPlayable(i) { while (i < (step?.end ?? 0) && !playable(song.notes[i])) i++; return i; }
 const stepTotal = () => song.notes.slice(step.start, step.end).filter(playable).length;
@@ -685,9 +686,9 @@ function setButtons() {
   $("#btn-stop").disabled = !run.active;
   ["#btn-play", "#btn-listen", "#btn-video"].forEach((s) => ($(s).disabled = run.active));
 }
-function recordMistake(i, got, kind = "yanlış") {
+function recordMistake(i, got, kind = "yanlış", rh = null) {
   const n = song.notes[i], e = errLog();
-  e.push({ t: Date.now(), i, step: step.key, exp: nl(n), got: got == null ? null : centsLabel(got), dc: got == null ? null : Math.round(diffCents(got, n.c)), kind, mode: run.kind });
+  e.push({ t: Date.now(), i, step: step.key, exp: nl(n), got: got == null ? null : centsLabel(got), dc: got == null ? null : Math.round(diffCents(got, n.c)), kind, mode: run.kind, ...(rh ? { rh } : {}) });
   if (e.length > 3000) e.splice(0, e.length - 3000);
   LS.set("err:" + curId, e);
   run.mistakes++;
@@ -727,7 +728,11 @@ function tickTempo(now) {
     if (tb < n.beat) break;
     if (tb < n.beat + n.full) { if (tb > n.beat + Math.min(0.12, n.full * 0.2)) run.samples.push(det.stable); break; }
     const s = run.samples.filter((v) => v != null), good = s.filter((v) => matches(v, n.c)).length;
-    if (good >= 2 || (good >= 1 && run.samples.length <= 3)) { setStatus(run.evalIdx, "ok"); run.ok++; }
+    const rh = S.rhythm ? rhythmJudge(run.evalIdx, spb) : null;
+    if ((good >= 2 || (good >= 1 && run.samples.length <= 3)) && rh) {
+      setStatus(run.evalIdx, "time"); run.rhythmBad++; recordMistake(run.evalIdx, null, "ritim", rh.txt);
+      flash = { t: now, txt: `Ritim: ${nl(n)} ${rh.txt}` };
+    } else if (good >= 2 || (good >= 1 && run.samples.length <= 3)) { setStatus(run.evalIdx, "ok"); run.ok++; }
     else if (s.length >= 2) {
       const got = s.slice().sort((a, b) => a - b)[Math.floor(s.length / 2)];
       setStatus(run.evalIdx, "bad"); recordMistake(run.evalIdx, got);
@@ -736,6 +741,33 @@ function tickTempo(now) {
     run.done++; run.samples = []; run.evalIdx++;
   }
   run.idx = Math.min(step.end - 1, Math.max(step.start, run.evalIdx));
+}
+/** Tempolu modda bir notanın zamanlamasını ve süresini denetler. Sorun yoksa null, varsa {txt} döner. */
+function rhythmJudge(i, spb) {
+  const n = song.notes[i], lat = S.latency / 1000;
+  const tOf = (beat) => run.t0 + lat + (beat - run.beatOffset) * spb;
+  const tExp = tOf(n.beat), full = n.full * spb;
+  // önceki çalınan notanın başlangıcı (es varsa aradaki boşluk da sayılır)
+  let pb = null; for (let k = i - 1; k >= step.start; k--) { const q = song.notes[k]; if (playable(q)) { pb = q.beat; break; } }
+  const gapPrev = pb == null ? 0.5 : (n.beat - pb) * spb;
+  const pre = Math.min(0.5 * gapPrev, 0.25), post = Math.min(0.5 * full, 0.25);
+  const tol = Math.min(S.rtol / 1000, Math.max(0.06, 0.35 * Math.min(full, gapPrev || full)));
+  const on = det.onsets;
+  const cand = on.filter((t) => t >= tExp - pre && t <= tExp + post);
+  const extra = on.filter((t) => t > tExp + post && t < tExp + full - Math.min(0.5 * full, 0.25));
+  const ms = (x) => Math.round(x * 1000);
+  if (!cand.length) {
+    const wide = on.filter((t) => t > tExp - 0.9 * gapPrev && t < tExp + 0.9 * full);
+    if (!wide.length) return { txt: "vurulmadı (önceki nota fazla uzun tutuldu ya da vuruş duyulmadı)" };
+    const w = wide.reduce((a, b) => (Math.abs(b - tExp) < Math.abs(a - tExp) ? b : a)), d = w - tExp;
+    return { txt: d < 0 ? `${ms(-d)} ms erken (önceki nota kısa kaldı)` : `${ms(d)} ms geç (önceki nota uzun kaldı)` };
+  }
+  const t = cand.reduce((a, b) => (Math.abs(b - tExp) < Math.abs(a - tExp) ? b : a));
+  const dt = t - tExp;
+  if (dt < -tol) return { txt: `${ms(-dt)} ms erken (önceki nota kısa kaldı)` };
+  if (dt > tol) return { txt: `${ms(dt)} ms geç` };
+  if (extra.length) return { txt: `süresi bölündü: ${n.full >= 1 ? "uzun nota" : "nota"} boyunca ${extra.length} fazladan vuruş (tutman gerekiyordu)` };
+  return null;
 }
 function finishRun() {
   const total = stepTotal(), acc = total ? Math.round(100 * run.ok / total) : 0;
@@ -747,7 +779,7 @@ function finishRun() {
   if (step.key !== "drill") { p[step.key] = pr; setProg(p); }
   const rl = runLog(); rl.unshift({ t: Date.now(), step: step.name, mode: run.kind, acc, bpm: Math.round(bpm()), mistakes: run.mistakes }); LS.set("runs:" + curId, rl.slice(0, 200));
   const res = $("#result"); res.hidden = false; res.className = "result " + (passed ? "pass" : "fail");
-  let html = `<b>%${acc} doğruluk</b> · ${run.mistakes} hata · ♩=${Math.round(bpm())} · ${run.kind === "wait" ? "Bekleyen mod" : "Tempolu mod"}<br>`;
+  let html = `<b>%${acc} doğruluk</b> · ${run.mistakes} hata${run.kind === "tempo" && S.rhythm ? ` (${run.rhythmBad} ritim/süre)` : ""} · ♩=${Math.round(bpm())} · ${run.kind === "wait" ? "Bekleyen mod (yalnız perde denetlenir; süre için Tempolu modu kullan)" : "Tempolu mod"}<br>`;
   const nx = stepIdx + 1 < plan.length ? plan[stepIdx + 1] : null;
   if (pr.done && !wasDone) html += nx ? `Bu parça tamam! Sıradaki: <b>${esc(nx.name)}</b> <button class="btn primary" id="go-next">Sonraki parçaya geç</button>` : "Tebrikler, parçanın tamamını geçtin! 🎉";
   else if (passed) html += `Güzel. Tamamlanması için ${Math.max(0, S.passCount - pr.passes)} kez daha %${S.passAcc} üstü çal.`;
@@ -769,10 +801,12 @@ function renderErrors() {
   else {
     const byPair = new Map();
     e.filter((x) => x.got).forEach((x) => { const k = `${x.exp} yerine ${x.got}`; byPair.set(k, (byPair.get(k) || 0) + 1); });
+    const rhy = new Map(); e.filter((x) => x.kind === "ritim").forEach((x) => { const k = `${measureOf(x.i)}. ölçü`; rhy.set(k, (rhy.get(k) || 0) + 1); });
     const pairs = [...byPair.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6);
     box.innerHTML = `<span class="hint">Toplam ${e.length} hata. En çok zorlandığın yerler:</span> ` +
       top.map(([i, c]) => { const n = song.notes[i]; if (!n) return ""; return `<span class="chip">${esc(nl(n))} <small>(${measureOf(i)}. ölçü)</small> <b>${c}</b></span>`; }).join("") +
-      (pairs.length ? `<br><span class="hint">Sık karıştırdıkların:</span> ` + pairs.map(([k, c]) => `<span class="chip">${esc(k)} <b>${c}</b></span>`).join("") : "");
+      (pairs.length ? `<br><span class="hint">Sık karıştırdıkların:</span> ` + pairs.map(([k, c]) => `<span class="chip">${esc(k)} <b>${c}</b></span>`).join("") : "") +
+      (rhy.size ? `<br><span class="hint">Ritim/süre hataları (mavi):</span> ` + [...rhy.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k, c]) => `<span class="chip" style="border-color:#2b6fd6">${esc(k)} <b>${c}</b></span>`).join("") : "");
   }
   $("#runs").innerHTML = runLog().slice(0, 25).map((r) => `<li>${new Date(r.t).toLocaleString("tr-TR")} — ${esc(r.step)} · ${r.mode === "wait" ? "bekleyen" : "tempolu"} · ♩=${r.bpm} · %${r.acc} (${r.mistakes} hata)</li>`).join("") || "<li>Henüz çalışma yok.</li>";
 }
@@ -841,7 +875,7 @@ function layout(W) {
 const rowOfNote = (L, i) => { const r = L.rows.findIndex((r) => i >= r.start && i < r.end); return r < 0 ? 0 : r; };
 
 const ROW_H = 150;
-const COL = { ok: "#2f9e57", bad: "#d8402f", fix: "#e0861c", miss: "#9b8f84", ink: "#1d2333", fade: "#b9b3aa" };
+const COL = { ok: "#2f9e57", bad: "#d8402f", fix: "#e0861c", miss: "#9b8f84", time: "#2b6fd6", ink: "#1d2333", fade: "#b9b3aa" };
 function vfDuration(d) {
   const trip = Math.abs(d * 3 - Math.round(d * 3)) < 0.02 && Math.abs(d * 4 - Math.round(d * 4)) > 0.02;
   const v = trip ? d * 1.5 : d;
@@ -1330,8 +1364,26 @@ async function prepForOmr(file) {
     const k = Math.min(2, 4000 / Math.max(w, h), Math.sqrt(18e6 / (w * h)));
     const c = document.createElement("canvas"); c.width = Math.round(w * k); c.height = Math.round(h * k);
     const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height);
-    x.filter = "grayscale(1)"; x.imageSmoothingQuality = "high"; x.drawImage(img, 0, 0, c.width, c.height);
-    const blob = await new Promise((r) => c.toBlob(r, "image/png"));
+    x.imageSmoothingQuality = "high"; x.drawImage(img, 0, 0, c.width, c.height);
+    // renkli el yazısını (kırmızı/mavi kalem) sil, gri tona çevir
+    const d = x.getImageData(0, 0, c.width, c.height), p = d.data, W = c.width, H = c.height, rowDark = new Float32Array(H);
+    for (let y = 0, o = 0; y < H; y++) {
+      let dark = 0;
+      for (let xx = 0; xx < W; xx++, o += 4) {
+        const r = p[o], g = p[o + 1], b = p[o + 2], mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+        let v = mx - mn > 45 ? 255 : 0.299 * r + 0.587 * g + 0.114 * b;
+        p[o] = p[o + 1] = p[o + 2] = v; dark += v;
+      }
+      rowDark[y] = dark / W;
+    }
+    x.putImageData(d, 0, 0);
+    // ekran görüntüsündeki koyu üst/alt çubukları kırp
+    let y0 = 0, y1 = H - 1;
+    while (y0 < H / 4 && rowDark[y0] < 120) y0++;
+    while (y1 > H * 3 / 4 && rowDark[y1] < 120) y1--;
+    let out = c;
+    if (y0 > 0 || y1 < H - 1) { out = document.createElement("canvas"); out.width = W; out.height = y1 - y0 + 1; out.getContext("2d").drawImage(c, 0, y0, W, out.height, 0, 0, W, out.height); }
+    const blob = await new Promise((r) => out.toBlob(r, "image/png"));
     return new File([blob], file.name.replace(/\.\w+$/, "") + ".png", { type: "image/png" });
   } finally { URL.revokeObjectURL(url); }
 }
@@ -1399,6 +1451,8 @@ function addImportedSong(res, imgs, msg, how) {
   const p = parseSong(res.text);
   flowSet("convert", `${res.measures} ölçü`);
   flow.warn = res.warnings;
+  if (res.measures && res.warnings.length >= Math.max(3, res.measures * 0.25))
+    flow.warn = [`⚠️ Okuma güvenilir değil (${res.warnings.length} sorunlu ölçü). Eski fotokopi, el yazısı ya da eğik fotoğraflarda Audiveris zorlanır. Notayı Parçalar'daki "Notayı yapay zekâyla hazırla" düğmesiyle hazırla ya da daha düz ve net bir tarama dene.`, ...res.warnings];
   flowEnd(true, `${how}: ${res.measures} ölçü (tekrarlarla ${res.played} ölçü çalınır), ${p.notes.length} nota, ${p.sections.length} bölüm${p.meta.tempo ? `, ♩=${p.meta.tempo}` : ". Notada tempo yok: hız sürgüsünü kullan ya da metne Tempo: satırı ekle"}.`);
   msg("");
   loadSong();
@@ -1508,7 +1562,7 @@ async function coach() {
   try {
     const e = errLog().slice(-400);
     if (!e.length) { box.textContent = "İncelenecek hata yok. Önce biraz çal."; return; }
-    const summary = e.map((x) => { const n = song.notes[x.i]; return `${measureOf(x.i)}. ölçü: beklenen ${x.exp}${n?.pos ? ` (${strings()[n.pos.s].name} tel ${n.pos.fret}. perde)` : ""}, ${x.got ? "çalınan " + x.got + ` (${x.dc} sent)` : "çalınmadı"}, ${x.mode === "tempo" ? "tempolu" : "bekleyen"}`; }).join("\n");
+    const summary = e.map((x) => { const n = song.notes[x.i]; return `${measureOf(x.i)}. ölçü: beklenen ${x.exp}${n?.pos ? ` (${strings()[n.pos.s].name} tel ${n.pos.fret}. perde)` : ""}, ${x.kind === "ritim" ? "perde doğru, ritim hatalı: " + (x.rh || "") : x.got ? "çalınan " + x.got + ` (${x.dc} sent)` : "çalınmadı"}, ${x.mode === "tempo" ? "tempolu" : "bekleyen"}`; }).join("\n");
     const runs = runLog().slice(0, 20).map((r) => `${r.step}: %${r.acc}, ♩=${r.bpm}, ${r.mode}`).join("\n");
     const txt = await askClaude(
       "Sen sabırlı ve somut konuşan bir uzun sap bağlama öğretmenisin. Öğrencinin hata kayıtlarına bakıp en çok işe yarayacak 3-5 öneri verirsin: hangi perdeye dikkat etmeli, hangi parmakla basmalı, tezene, yavaş çalışma, ritim. Kısa ve maddeli yaz, Türkçe.",
@@ -1555,7 +1609,7 @@ $("#song").onchange = (e) => { stopAll(); curId = e.target.value; loadSong(); };
 function fillSettings() {
   $("#s-offset").value = S.offset; $("#s-octfree").checked = S.octFree; $("#s-tol").value = S.tol; $("#s-gate").value = S.gate;
   $("#s-lat").value = S.latency; $("#s-pass").value = S.passAcc; $("#s-count").value = S.passCount; $("#s-key").value = S.apiKey; $("#s-model").value = S.model;
-  $("#s-neck").value = S.neck; $("#s-duzen").value = S.duzen; $("#s-dem").checked = S.dem; $("#s-fill").checked = S.fill; $("#s-verify").checked = S.verify; $("#s-akort").value = S.akort || ""; $("#s-uclu").value = S.uclu; $("#s-tzsheet").checked = S.tzSheet;
+  $("#s-neck").value = S.neck; $("#s-duzen").value = S.duzen; $("#s-dem").checked = S.dem; $("#s-fill").checked = S.fill; $("#s-verify").checked = S.verify; $("#s-akort").value = S.akort || ""; $("#s-uclu").value = S.uclu; $("#s-tzsheet").checked = S.tzSheet; $("#s-rhythm").checked = S.rhythm; $("#s-rtol").value = S.rtol;
   $("#s-ghrepo").value = S.ghRepo || ""; $("#s-ghtoken").value = S.ghToken || ""; $("#gh-state").textContent = ghState();
 }
 $("#btn-settings").onclick = () => { fillSettings(); $("#calib-msg").textContent = ""; $("#dlg-settings").showModal(); };
@@ -1563,7 +1617,7 @@ $("#btn-s-save").onclick = () => {
   S.offset = +$("#s-offset").value || 0; S.octFree = $("#s-octfree").checked; S.tol = +$("#s-tol").value || 35; S.gate = +$("#s-gate").value;
   S.latency = +$("#s-lat").value || 0; S.passAcc = +$("#s-pass").value || 90; S.passCount = +$("#s-count").value || 1;
   S.apiKey = $("#s-key").value.trim(); S.model = $("#s-model").value.trim() || DEFAULTS.model;
-  S.neck = $("#s-neck").value; S.duzen = $("#s-duzen").value; S.dem = $("#s-dem").checked; S.fill = $("#s-fill").checked; S.verify = $("#s-verify").checked; S.akort = $("#s-akort").value.trim(); S.uclu = $("#s-uclu").value; S.tzSheet = $("#s-tzsheet").checked;
+  S.neck = $("#s-neck").value; S.duzen = $("#s-duzen").value; S.dem = $("#s-dem").checked; S.fill = $("#s-fill").checked; S.verify = $("#s-verify").checked; S.akort = $("#s-akort").value.trim(); S.uclu = $("#s-uclu").value; S.tzSheet = $("#s-tzsheet").checked; S.rhythm = $("#s-rhythm").checked; S.rtol = +$("#s-rtol").value || DEFAULTS.rtol;
   S.ghRepo = $("#s-ghrepo").value.trim().replace(/^https:\/\/github\.com\//, "").replace(/\/$/, ""); S.ghToken = $("#s-ghtoken").value.trim();
   saveSettings(); pluckCache.clear(); $("#dlg-settings").close(); loadSong();
 };
