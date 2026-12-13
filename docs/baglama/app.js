@@ -255,21 +255,51 @@ function usulGroups(U, usulText) {
   return Array.from({ length: U.num }, (_, k) => ({ start: k * q, len: q, tern: false }));
 }
 const isTrip = (d) => Math.abs(d * 3 - Math.round(d * 3)) < 0.02 && Math.abs(d * 4 - Math.round(d * 4)) > 0.02;
+/** porte dizgisindeki kiriş grupları: notadaki [ ] grupları ya da standart gruplama (4/4'te yarım ölçü, 3/4'te vuruş, x/8'de usul grubu) */
+function beamGroups(song) {
+  const N = song.notes, U = song.usul, out = [];
+  const bars = [0, ...song.bars.filter((b) => b > 1e-6), song.totalBeats + 1];
+  const win = U.den === 8 ? usulGroups(U, song.meta.usul).map((g) => [g.start, g.start + g.len]) :
+    U.num % 2 === 0 ? Array.from({ length: U.num / 2 }, (_, k) => [k * 2 * 4 / U.den, (k + 1) * 2 * 4 / U.den]) :
+    Array.from({ length: U.num }, (_, k) => [k * 4 / U.den, (k + 1) * 4 / U.den]);
+  for (let b = 0; b < bars.length - 1; b++) {
+    const idx = []; N.forEach((n, i) => { if (n.beat >= bars[b] - 1e-6 && n.beat < bars[b + 1] - 1e-6) idx.push(i); });
+    if (!idx.length) continue;
+    if (idx.some((i) => N[i].bOpen)) { // notadaki gruplar
+      let g = null;
+      for (const i of idx) { const n = N[i]; if (n.bOpen) g = []; if (g && n.c != null) g.push(i); if (n.bClose && g) { if (g.length > 1) out.push(g); g = null; } }
+      continue;
+    }
+    for (const [w0, w1] of win) {
+      let g = [];
+      for (const i of idx) {
+        const n = N[i], r = n.beat - bars[b];
+        if (r < w0 - 1e-6 || r >= w1 - 1e-6) continue;
+        if (n.c != null && n.dur <= 0.5 + 1e-6) g.push(i); else { if (g.length > 1) out.push(g); g = []; }
+      }
+      if (g.length > 1) out.push(g);
+    }
+  }
+  return out;
+}
 function tezeneEngine(song) {
   const N = song.notes, U = song.usul, G = usulGroups(U, song.meta.usul);
+  N.forEach((n, i) => { if (!n.tied) { let d = n.dur, j = i; while (N[j]?.tie && N[j + 1]?.tied) { d += N[j + 1].dur; j++; } n.full = d; } else n.full = 0; });
   const pat = (song.meta.uclu || S.uclu) === "ddu" ? ["↓", "↓", "↑"] : ["↓", "↑", "↑"];
   const bars = [0, ...song.bars];
   const mStart = (b) => { let s0 = 0; for (const x of bars) if (x <= b + 1e-6) s0 = x; return s0; };
   const groupOf = (b) => { const ms = mStart(b), r = b - ms; let g = G[G.length - 1]; for (const x of G) if (r >= x.start - 1e-6 && r < x.start + x.len - 1e-6) { g = x; break; } return { ...g, abs: ms + g.start }; };
   const prevEl = (i) => { for (let j = i - 1; j >= 0; j--) if (!N[j].tied) return N[j]; return null; };
-  let forced = new Map();
-  // es + üçlü: vuruş başında sekizlik es, ardından üç ardışık sekizlik
-  N.forEach((n, i) => {
-    if (n.c != null || Math.abs(n.dur - 0.5) > 0.01) return;
-    const g = groupOf(n.beat); if (g.tern || Math.abs(n.beat - g.abs) > 0.01) return;
-    const t = [N[i + 1], N[i + 2], N[i + 3]];
-    if (t.every((x) => x && x.c != null && !x.tied && Math.abs(x.dur - 0.5) < 0.01)) t.forEach((x, k) => forced.set(x, pat[k]));
-  });
+  // Kiriş grupları (notada birleştirilmiş notalar) tezene birimidir: sekizliklerden oluşan grup ↓ ile başlar;
+  // 2'li ↓↑, 3'lü ↓↑↑ (ya da ↓↓↑), 4'lü ↓↑↓↑. Onaltılık içeren gruplar vuruş ızgarasına göre (Benli, Tablo 6).
+  const forced = new Map();
+  for (const grp of beamGroups(song)) {
+    const st = grp.map((i) => N[i]).filter((x) => !x.tied);
+    if (st.length < 2 || !st.every((x) => Math.abs(x.full - 0.5) < 0.01 || (Math.abs(x.dur - 0.5) < 0.01))) continue;
+    if (grp.some((i) => N[i].dur < 0.49)) continue;
+    const p2 = st.length === 3 ? pat : st.map((_, k) => (k % 2 ? "↑" : "↓"));
+    st.forEach((x, k) => forced.set(x, p2[k]));
+  }
   N.forEach((n, i) => {
     n.tez = "↓";
     if (n.c == null || n.tied) return;
