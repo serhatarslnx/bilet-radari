@@ -5,6 +5,10 @@
    {
     "t": "2026-12-12",
     "p": 7985.0
+   },
+   {
+    "t": "2026-12-13",
+    "p": 7985.0
    }
   ],
   "all_time_low": 7985.0,
@@ -16,6 +20,10 @@
   "points": [
    {
     "t": "2026-12-12",
+    "p": 10786.0
+   },
+   {
+    "t": "2026-12-13",
     "p": 10786.0
    }
   ],
@@ -29,11 +37,15 @@
    {
     "t": "2026-12-12",
     "p": 19881.37
+   },
+   {
+    "t": "2026-12-13",
+    "p": 14942.34
    }
   ],
-  "all_time_low": 19881.37,
-  "last_price": 19881.37,
-  "last_notified_price": 19881.37
+  "all_time_low": 14942.34,
+  "last_price": 14942.34,
+  "last_notified_price": 14942.34
  },
  "prag-bratislava-budapeste-24gi": {
   "fingerprint": "471341c135d6",
@@ -41,11 +53,15 @@
    {
     "t": "2026-12-12",
     "p": 19999.34
+   },
+   {
+    "t": "2026-12-13",
+    "p": 17797.34
    }
   ],
-  "all_time_low": 19340.0,
-  "last_price": 19999.34,
-  "last_notified_price": 19340.0
+  "all_time_low": 17797.34,
+  "last_price": 17797.34,
+  "last_notified_price": 17797.34
  },
  "avrupa-t2qp": {
   "fingerprint": "d71a4d78b149",
@@ -53,10 +69,14 @@
    {
     "t": "2026-12-12",
     "p": 13129.0
+   },
+   {
+    "t": "2026-12-13",
+    "p": 15870.0
    }
   ],
   "all_time_low": 13129.0,
-  "last_price": 13129.0,
+  "last_price": 15870.0,
   "last_notified_price": 13129.0
  },
  "kurban-bayrami-to76": {
