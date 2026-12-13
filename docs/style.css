@@ -264,3 +264,45 @@ nav.tabs a[aria-current=page] { color: var(--magenta); font-weight: 600; }
 .hotel .hq p { margin: 6px 0; }
 .tag { display: inline-block; background: var(--magenta-soft); color: var(--magenta); border-radius: 999px; padding: 0 8px;
   font-size: 13px; font-weight: 600; white-space: nowrap; }
+
+/* fiyat değişimi */
+.delta { font-weight: 600; white-space: nowrap; }
+.delta.down { color: #1f6b35; }
+.delta.up { color: #9a3412; }
+.delta.flat { color: var(--ink-2); }
+.since { color: var(--ink-2); }
+.trip .trend-row { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  margin-top: 6px; font-size: 15px; }
+.trip .trend-row p { margin: 0; }
+.trip .trend-row .mini { flex: none; }
+
+/* fiyat geçmişi grafiği */
+.history { margin-top: 26px; }
+.history h3 { font: 600 20px/1.2 var(--font); margin: 0; }
+.history p { margin: 2px 0; }
+.history .hdelta { font-size: 17px; margin-top: 4px; }
+.history .hnote { font-size: 14px; color: var(--ink-2); margin-top: 6px; }
+.tchart { position: relative; margin-top: 10px; touch-action: pan-y; }
+.tchart svg { display: block; overflow: visible; }
+.tchart .gl { stroke: var(--grid); stroke-width: 1; }
+.tchart .yl { font: 500 13px var(--font-num); fill: var(--ink-2); text-anchor: end; }
+.tchart .xl { font: 500 13px var(--font-num); fill: var(--ink-2); }
+.tchart .ln { fill: none; stroke: var(--ink-2); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.tchart .pt { fill: var(--paper); stroke: var(--ink-2); stroke-width: 2; }
+.tchart .now { fill: var(--magenta); stroke: var(--paper); stroke-width: 2; }
+.tchart .lab { font: 600 14px var(--font-num); fill: var(--ink); paint-order: stroke; stroke: var(--paper); stroke-width: 4px; }
+.tchart .lab.low { font-weight: 500; fill: var(--ink-2); }
+.tchart .lowring { fill: none; stroke: var(--ink-2); stroke-width: 1; }
+.tchart .cross { stroke: var(--ink); stroke-width: 1; stroke-dasharray: 3 3; }
+.tchart .hit { fill: transparent; cursor: crosshair; }
+.tchart .hit:focus { outline: none; }
+.tchart:focus-within { outline: 2px solid var(--magenta); outline-offset: 4px; border-radius: 4px; }
+.ttip { position: absolute; pointer-events: none; background: var(--white); border: 1px solid var(--grid); border-radius: 6px;
+  box-shadow: 0 4px 14px rgba(20, 33, 61, .12); padding: 6px 10px; font-size: 14px; line-height: 1.35; white-space: nowrap; }
+.ttip b { display: block; font: 600 18px/1.2 var(--font-num); }
+.ttip span { display: block; color: var(--ink-2); }
+.htable { margin-top: 8px; font-size: 15px; }
+.htable summary { cursor: pointer; font-weight: 600; }
+.htable table { border-collapse: collapse; width: 100%; margin-top: 6px; font-variant-numeric: tabular-nums; }
+.htable th, .htable td { text-align: left; padding: 4px 8px 4px 0; border-bottom: 1px solid var(--grid); }
+.htable th { font-weight: 600; color: var(--ink-2); font-size: 14px; }

@@ -197,6 +197,145 @@ function windowText(t) {
 }
 const totalDays = (t) => t.route.stops.reduce((a, s) => a + Number(s.stay_days || 0), 0) - (t.route.stops.length - 1);
 
+/* ---------- fiyat geçmişi ---------- */
+// Her gün için o günkü son taramanın en uygun toplamı (data/history.json'dan).
+function trendInfo(r) {
+  const pts = (r?.trend || []).filter((x) => x && x.p > 0);
+  if (pts.length < 2) return pts.length ? { pts } : null;
+  const last = pts[pts.length - 1], prev = pts[pts.length - 2];
+  const diff = last.p - prev.p;
+  const pct = prev.p ? (diff / prev.p) * 100 : 0;
+  let low = pts[0];
+  pts.forEach((x) => { if (x.p < low.p) low = x; });
+  const gap = Math.round((parseISO(last.t) - parseISO(prev.t)) / 86400000);
+  return { pts, last, prev, diff, pct, low, since: gap === 1 ? "dünden beri" : `önceki kayda göre (${fmtDate(prev.t)})` };
+}
+
+const fmtPct = (v) => new Intl.NumberFormat("tr-TR", { maximumFractionDigits: Math.abs(v) < 10 ? 1 : 0 }).format(Math.abs(v));
+
+function deltaHtml(ti, curr) {
+  if (!ti?.prev) return "";
+  if (Math.abs(ti.diff) < 1) return `<span class="delta flat"><span aria-hidden="true">＝</span> Değişmedi</span> <span class="since">${ti.since}</span>`;
+  const down = ti.diff < 0;
+  return `<span class="delta ${down ? "down" : "up"}"><span aria-hidden="true">${down ? "▼" : "▲"}</span> ${fmtMoney(Math.abs(ti.diff), curr)} ${down ? "düştü" : "arttı"} (%${fmtPct(ti.pct)})</span> <span class="since">${ti.since}</span>`;
+}
+
+// Liste kartı için küçük eğri: gri geçmiş, pembe nokta = bugünkü fiyat. En az 3 gün olunca çizilir.
+function miniTrend(ti) {
+  if (!ti || ti.pts.length < 3) return "";
+  const pts = ti.pts.slice(-14), w = 96, h = 26, pad = 4;
+  const ys = pts.map((x) => x.p), lo = Math.min(...ys), hi = Math.max(...ys);
+  const X = (i) => pad + (i / (pts.length - 1)) * (w - 2 * pad);
+  const Y = (v) => (hi === lo ? h / 2 : pad + ((hi - v) / (hi - lo)) * (h - 2 * pad));
+  const line = pts.map((x, i) => `${X(i).toFixed(1)},${Y(x.p).toFixed(1)}`).join(" ");
+  const li = pts.length - 1;
+  return `<svg class="mini" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-label="Son ${pts.length} günün fiyatı: en düşük ${fmtMoney(lo, cur())}, en yüksek ${fmtMoney(hi, cur())}, şimdi ${fmtMoney(ys[li], cur())}">
+    <polyline points="${line}" fill="none" stroke="var(--ink-2)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle cx="${X(li).toFixed(1)}" cy="${Y(ys[li]).toFixed(1)}" r="3.5" fill="var(--magenta)" stroke="var(--paper)" stroke-width="1.5"/>
+  </svg>`;
+}
+
+function listTrend(r) {
+  const ti = trendInfo(r);
+  if (!ti?.prev || !r?.headline) return "";
+  return `<div class="trend-row"><p>${deltaHtml(ti, cur())}</p>${miniTrend(ti)}</div>`;
+}
+
+function historyHtml(r, curr) {
+  const ti = trendInfo(r);
+  if (!ti) return "";
+  let html = `<section class="history"><h3>Fiyat geçmişi</h3>`;
+  if (!ti.prev) return html + `<p>İlk kayıt ${fmtDate(ti.pts[0].t)}: ${fmtMoney(ti.pts[0].p, curr)}. Grafik ertesi günün taramasından sonra oluşur.</p></section>`;
+  const lowTxt = ti.low === ti.last ? "Şu anki fiyat, takip başladığından beri en düşüğü." : `Takip başladığından beri en düşük: ${fmtMoney(ti.low.p, curr)} (${fmtDate(ti.low.t)}).`;
+  html += `<p class="hdelta">${deltaHtml(ti, curr)}</p><p>${lowTxt}</p>
+    <div class="tchart" id="tchart"></div>
+    <p class="hnote">Her gün o günkü son taramadaki en uygun seçeneğin toplamı. Seyahatin şehir, tarih ya da süre ayarını değiştirirsen geçmiş baştan başlar.</p>
+    <details class="htable"><summary>Tablo olarak gör</summary><table><thead><tr><th>Gün</th><th>Fiyat</th><th>Değişim</th><th>En uygun tarihler</th></tr></thead><tbody>${ti.pts.slice().reverse().map((x, i, arr) => {
+      const p = arr[i + 1];
+      const d = p ? x.p - p.p : null;
+      return `<tr><td>${fmtDate(x.t)}</td><td>${fmtMoney(x.p, curr)}</td><td>${d == null ? "–" : Math.abs(d) < 1 ? "0" : `${d < 0 ? "▼" : "▲"} ${fmtMoney(Math.abs(d), curr)}`}</td><td>${x.s ? fmtRange(x.s, x.e) : "–"}</td></tr>`;
+    }).join("")}</tbody></table></details></section>`;
+  return html;
+}
+
+function niceStep(raw) {
+  const p = 10 ** Math.floor(Math.log10(raw)), f = raw / p;
+  return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p;
+}
+
+let trendData = null;
+function drawTrend(r = trendData) {
+  trendData = r;
+  const box = $("#tchart");
+  const ti = trendInfo(r);
+  if (!box || !ti?.prev) return;
+  const curr = cur(), pts = ti.pts;
+  const W = Math.max(280, box.clientWidth), H = 170, L = 62, R = 18, T = 16, B = 28;
+  const t0 = parseISO(pts[0].t).getTime(), t1 = parseISO(pts[pts.length - 1].t).getTime();
+  const X = (iso) => L + ((parseISO(iso).getTime() - t0) / (t1 - t0 || 1)) * (W - L - R);
+  const ys = pts.map((x) => x.p);
+  let lo = Math.min(...ys), hi = Math.max(...ys);
+  const span = hi - lo || hi * 0.1;
+  lo -= span * 0.35; hi += span * 0.1;  // altta "en düşük" etiketine yer kalsın
+  const step = niceStep((hi - lo) / 3);
+  const ticks = [];
+  for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) ticks.push(v);
+  const Y = (v) => T + ((hi - v) / (hi - lo)) * (H - T - B);
+  let g = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Fiyat geçmişi: ${pts.length} gün, en düşük ${fmtMoney(ti.low.p, curr)}, şimdi ${fmtMoney(ti.last.p, curr)}">`;
+  ticks.forEach((v) => {
+    g += `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" class="gl"/><text x="${L - 8}" y="${Y(v) + 4}" class="yl">${fmtMoney(v, curr)}</text>`;
+  });
+  const xl = [0, pts.length - 1];
+  if (pts.length >= 5 && W > 340) xl.splice(1, 0, Math.floor((pts.length - 1) / 2));
+  xl.forEach((i, k) => {
+    const anchor = k === 0 ? "start" : k === xl.length - 1 ? "end" : "middle";
+    g += `<text x="${X(pts[i].t)}" y="${H - 8}" class="xl" text-anchor="${anchor}">${fmtDate(pts[i].t)}</text>`;
+  });
+  g += `<polyline class="ln" points="${pts.map((x) => `${X(x.t).toFixed(1)},${Y(x.p).toFixed(1)}`).join(" ")}"/>`;
+  if (pts.length <= 31) pts.slice(0, -1).forEach((x) => { g += `<circle class="pt" cx="${X(x.t)}" cy="${Y(x.p)}" r="4"/>`; });
+  const last = ti.last;
+  g += `<circle class="now" cx="${X(last.t)}" cy="${Y(last.p)}" r="5.5"/>`;
+  g += `<text class="lab" x="${X(last.t)}" y="${Y(last.p) - 12}" text-anchor="end">Şimdi ${fmtMoney(last.p, curr)}</text>`;
+  if (ti.low !== last) {
+    const lx = X(ti.low.t), anchor = lx < L + 60 ? "start" : lx > W - R - 60 ? "end" : "middle";
+    g += `<circle class="lowring" cx="${lx}" cy="${Y(ti.low.p)}" r="8"/><text class="lab low" x="${lx}" y="${Y(ti.low.p) + 24}" text-anchor="${anchor}">en düşük ${fmtMoney(ti.low.p, curr)}</text>`;
+  }
+  g += `<line class="cross" x1="0" x2="0" y1="${T - 8}" y2="${H - B}" visibility="hidden"/>`;
+  g += `<rect class="hit" x="${L - 10}" y="0" width="${W - L - R + 20}" height="${H}" tabindex="0" aria-label="Günlere göre fiyat; ok tuşlarıyla gezin"/></svg><div class="ttip" hidden></div>`;
+  box.innerHTML = g;
+
+  const svg = box.querySelector("svg"), cross = box.querySelector(".cross"), tip = box.querySelector(".ttip"), hit = box.querySelector(".hit");
+  let cur_i = pts.length - 1;
+  const show = (i) => {
+    cur_i = Math.max(0, Math.min(pts.length - 1, i));
+    const x = pts[cur_i], px = X(x.t);
+    cross.setAttribute("x1", px); cross.setAttribute("x2", px); cross.setAttribute("visibility", "visible");
+    const p = pts[cur_i - 1];
+    const d = p ? x.p - p.p : null;
+    tip.innerHTML = `<b>${fmtMoney(x.p, curr)}</b><span>${fmtDate(x.t)} ${fmtDow(x.t)} taraması</span>${x.s ? `<span>En uygun: ${fmtRange(x.s, x.e)}</span>` : ""}${d == null ? "" : `<span>${Math.abs(d) < 1 ? "Önceki güne göre değişmedi" : `Önceki güne göre ${d < 0 ? "▼" : "▲"} ${fmtMoney(Math.abs(d), curr)}`}</span>`}`;
+    tip.hidden = false;
+    const tw = tip.offsetWidth;
+    tip.style.left = `${Math.min(Math.max(px - tw / 2, 0), W - tw)}px`;
+    tip.style.top = `${Math.max(Y(x.p) - tip.offsetHeight - 14, 0)}px`;
+  };
+  const hide = () => { cross.setAttribute("visibility", "hidden"); tip.hidden = true; };
+  const nearest = (ev) => {
+    const rect = svg.getBoundingClientRect(), px = ev.clientX - rect.left;
+    let best = 0;
+    pts.forEach((x, i) => { if (Math.abs(X(x.t) - px) < Math.abs(X(pts[best].t) - px)) best = i; });
+    return best;
+  };
+  hit.addEventListener("pointermove", (ev) => show(nearest(ev)));
+  hit.addEventListener("pointerdown", (ev) => show(nearest(ev)));
+  hit.addEventListener("pointerleave", (ev) => { if (ev.pointerType === "mouse") hide(); });
+  hit.addEventListener("focus", () => show(cur_i));
+  hit.addEventListener("blur", hide);
+  hit.addEventListener("keydown", (ev) => {
+    if (ev.key === "ArrowLeft") { show(cur_i - 1); ev.preventDefault(); }
+    if (ev.key === "ArrowRight") { show(cur_i + 1); ev.preventDefault(); }
+  });
+}
+
 /* ---------- liste ---------- */
 function renderList() {
   setChrome("Bilet Radarı", false, "list");
@@ -216,6 +355,7 @@ function renderList() {
       <div class="price">${h ? `<b>${fmtMoney(h.total, cur())}</b><small>${fmtRange(h.start, h.end)}, ${h.total_days} gün</small>` : `<small>${t.active === false ? "Duraklatıldı" : r?.message ? "Sonuç yok" : "Tarama bekleniyor"}</small>`}</div>
       <div class="route">${esc(routeText(t))}</div>
       <div class="when">${esc(windowText(t))}, ${totalDays(t)} gün${t.frequency === "hourly" ? ", saatlik kontrol" : ""}</div>
+      ${listTrend(r)}
     </a></li>`;
   }
   view.innerHTML = html + `</ul>`;
@@ -325,7 +465,6 @@ function renderDetail(id) {
     <p>${BAGS[t.bags || "checked"]}, ${t.passengers || 1} yolcu${t.target_price ? `, hedef ${fmtMoney(t.target_price, curr)}` : ""}</p>
     <p>${t.frequency === "hourly" ? "Saatte bir kontrol ediliyor" : `Günde bir kontrol ediliyor (${String(S.settings.daily_hour ?? 6).padStart(2, "0")}:00 sonrası)`}</p>`;
   if (h) html += `<div class="headline"><b>${fmtMoney(h.total, curr)}</b><span>${fmtRange(h.start, h.end)}, ${fmtDow(h.start)}–${fmtDow(h.end)}, ${h.total_days} gün</span></div>`;
-  if (r?.all_time_low && h && r.all_time_low < h.total) html += `<p>Şimdiye kadar görülen en düşük: ${fmtMoney(r.all_time_low, curr)}</p>`;
   html += `<div class="row" style="margin-top:12px">
       <button class="btn primary" id="scan">Şimdi tara</button>
       <a class="btn" href="#/edit/${encodeURIComponent(t.id)}">Düzenle</a>
@@ -336,6 +475,7 @@ function renderDetail(id) {
   if (r?.stale) html += `<p class="banner">Bu sonuçlar ${fmtWhen(r.searched_at)} tarihli, seyahat duraklatılmış.</p>`;
   if (r?.partial) html += `<p class="banner">Sorgu sınırı dolduğu için bazı tarihler taranamadı. Ayarlar'dan sınırı artırabilir ya da esnekliği azaltabilirsin.</p>`;
   html += ribbon(r, curr);
+  html += historyHtml(r, curr);
 
   const hasAlt = [t.route.origins, ...t.route.stops.map((x) => x.places), t.route.destinations].some((l) => l.length > 1);
   (r?.groups || []).forEach((g, gi) => {
@@ -371,6 +511,7 @@ function renderDetail(id) {
   }
   view.innerHTML = html;
   requestAnimationFrame(drawRoute);
+  requestAnimationFrame(() => drawTrend(r));
   bindHotelTabs(t, r);
 
   $("#scan").onclick = async (ev) => {
@@ -820,7 +961,7 @@ function route() {
   window.scrollTo(0, 0);
 }
 window.addEventListener("hashchange", route);
-window.addEventListener("resize", () => requestAnimationFrame(drawRoute));
+window.addEventListener("resize", () => requestAnimationFrame(() => { drawRoute(); drawTrend(); }));
 document.addEventListener("visibilitychange", () => { if (!document.hidden) pollRun(); });
 
 (async () => {

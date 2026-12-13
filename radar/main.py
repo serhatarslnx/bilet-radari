@@ -153,7 +153,8 @@ def run(root: Path = ROOT, only: str | None = None, mock: bool = False, notify: 
             if not h or h.get("fingerprint") != trip.fingerprint():
                 h = {"fingerprint": trip.fingerprint(), "points": [], "all_time_low": None}
             pts = [p for p in h.get("points", []) if p["t"] != today.isoformat()]
-            pts.append({"t": today.isoformat(), "p": price})
+            pts.append({"t": today.isoformat(), "p": price,
+                        "s": result["headline"]["start"], "e": result["headline"]["end"]})
             h["points"] = pts[-90:]
             h["last_price"] = price
             h["all_time_low"] = min(price, h["all_time_low"]) if h.get("all_time_low") is not None else price
