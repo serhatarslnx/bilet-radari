@@ -73,7 +73,6 @@ main { max-width: 760px; margin: 0 auto; padding: 0 18px 24px; }
 .trip .price b { display: block; font: 600 30px/1 var(--font-num); color: var(--magenta); }
 .trip .price small { font-size: 14px; color: var(--ink-2); }
 .trip.inactive { opacity: .55; }
-.trip .trend { grid-column: 1 / -1; margin-top: 8px; height: 28px; width: 100%; }
 
 .empty { padding: 48px 0; text-align: left; }
 .empty h2 { font: 600 26px/1.2 var(--font); margin: 0 0 8px; }

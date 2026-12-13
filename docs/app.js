@@ -197,13 +197,6 @@ function windowText(t) {
 }
 const totalDays = (t) => t.route.stops.reduce((a, s) => a + Number(s.stay_days || 0), 0) - (t.route.stops.length - 1);
 
-function sparkline(points) {
-  if (!points || points.length < 2) return "";
-  const ys = points.map((p) => p.p), min = Math.min(...ys), max = Math.max(...ys), w = 300, h = 28;
-  const pts = ys.map((y, i) => `${(i / (ys.length - 1)) * w},${max === min ? h / 2 : h - 3 - ((y - min) / (max - min)) * (h - 6)}`).join(" ");
-  return `<svg class="trend" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-label="Fiyat geçmişi"><polyline points="${pts}" fill="none" stroke="#5e93bd" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>`;
-}
-
 /* ---------- liste ---------- */
 function renderList() {
   setChrome("Bilet Radarı", false, "list");
@@ -223,7 +216,6 @@ function renderList() {
       <div class="price">${h ? `<b>${fmtMoney(h.total, cur())}</b><small>${fmtRange(h.start, h.end)}, ${h.total_days} gün</small>` : `<small>${t.active === false ? "Duraklatıldı" : r?.message ? "Sonuç yok" : "Tarama bekleniyor"}</small>`}</div>
       <div class="route">${esc(routeText(t))}</div>
       <div class="when">${esc(windowText(t))}, ${totalDays(t)} gün${t.frequency === "hourly" ? ", saatlik kontrol" : ""}</div>
-      ${sparkline(r?.trend)}
     </a></li>`;
   }
   view.innerHTML = html + `</ul>`;
