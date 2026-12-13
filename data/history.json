@@ -58,5 +58,17 @@
   "all_time_low": 13129.0,
   "last_price": 13129.0,
   "last_notified_price": 13129.0
+ },
+ "kurban-bayrami-to76": {
+  "fingerprint": "aa679b8f4ca5",
+  "points": [
+   {
+    "t": "2026-12-13",
+    "p": 15725.0
+   }
+  ],
+  "all_time_low": 15725.0,
+  "last_price": 15725.0,
+  "last_notified_price": 15725.0
  }
 }
