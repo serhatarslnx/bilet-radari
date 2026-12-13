@@ -1349,7 +1349,7 @@ async function importFree(files) {
   const msgEl = $("#omr-msg");
   const msg = (t, err) => { msgEl.textContent = t; msgEl.className = "hint" + (err ? " err" : ""); };
   const cfg = ghCfg();
-  if (!cfg) { msg("Önce Ayarlar → Ücretsiz nota okuma bölümünde GitHub bağlantısını kur (bir kez).", true); return; }
+  if (!cfg) { msgEl.className = "hint err"; msgEl.innerHTML = 'Bu tarayıcıda GitHub bağlantısı bulunamadı. <a href="../#/settings" target="_blank">Bilet Radarı → Ayarlar</a>\'da bağlı olduğun bilgilerle bir kez "Bağlan ve kaydet"e bas; sonra buraya dönüp tekrar dene.'; return; }
   try {
     msg("Görsel hazırlanıyor…");
     const thumbs = [];
