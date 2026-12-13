@@ -1335,14 +1335,72 @@ async function prepForOmr(file) {
     return new File([blob], file.name.replace(/\.\w+$/, "") + ".png", { type: "image/png" });
   } finally { URL.revokeObjectURL(url); }
 }
+/* ---------- okuma akışı göstergesi ---------- */
+const FLOW_STEPS = [
+  ["prep", "Görsel hazırlanıyor", "Gri tona çevrilip okumaya uygun boyuta getiriliyor"],
+  ["send", "GitHub'a gönderiliyor", "Görsel geçici bir dala yükleniyor"],
+  ["queue", "Sunucu bekleniyor", "GitHub ücretsiz bir sunucu ayırıyor (genelde 10-30 sn)"],
+  ["read", "Audiveris porteyi okuyor", "Notalar, süreler, kirişler, esler, tekrarlar (yaklaşık 20-60 sn)"],
+  ["fetch", "Sonuç indiriliyor", "MusicXML alınıyor, geçici dal siliniyor"],
+  ["convert", "Parçaya çevriliyor", "Tekrarlar açılıyor, ölçüler denetleniyor, tezene hesaplanıyor"],
+];
+const flow = { t0: 0, cur: null, st: {}, det: {}, url: null, timer: null, done: null, err: null, warn: [], idx: -1 };
+function flowStart(steps) {
+  clearInterval(flow.timer);
+  Object.assign(flow, { t0: Date.now(), cur: null, st: {}, det: {}, url: null, done: null, err: null, warn: [], steps, stepT0: Date.now() });
+  flow.timer = setInterval(flowRender, 1000);
+  flowRender();
+  document.querySelectorAll(".omr-flow").forEach((el) => el.scrollIntoView({ block: "nearest", behavior: "smooth" }));
+}
+function flowSet(step, detail, url) {
+  const ids = flow.steps.map((x) => x[0]), k = ids.indexOf(step);
+  if (k < 0) return;
+  if (flow.cur !== step) { ids.slice(0, k).forEach((id) => { if (flow.st[id] !== "done") { flow.st[id] = "done"; flow.det[id + "_t"] = flow.det[id + "_t"] || ""; } }); if (flow.cur && flow.cur !== step) flow.det[flow.cur + "_t"] = `${Math.round((Date.now() - flow.stepT0) / 1000)} sn`; flow.stepT0 = Date.now(); }
+  flow.cur = step; flow.st[step] = "active"; if (detail) flow.det[step] = detail; if (url) flow.url = url;
+  flowRender();
+}
+function flowEnd(ok, info) {
+  clearInterval(flow.timer);
+  if (flow.cur) { flow.st[flow.cur] = ok ? "done" : "error"; flow.det[flow.cur + "_t"] = `${Math.round((Date.now() - flow.stepT0) / 1000)} sn`; }
+  if (ok) { flow.steps.forEach(([id]) => { if (!flow.st[id]) flow.st[id] = "done"; }); flow.done = info; } else flow.err = info;
+  flowRender();
+}
+function flowRender() {
+  const total = Math.round((Date.now() - flow.t0) / 1000);
+  const run = !flow.done && !flow.err;
+  let h = `<div class="of-head"><b>${flow.err ? "⚠️ Okuma durdu" : flow.done ? "✅ Parça hazır" : "⏳ Nota okunuyor"}</b><span class="of-time">${run ? total + " sn" : "toplam " + total + " sn"}</span></div><ol class="of-steps">`;
+  for (const [id, name, hint] of flow.steps) {
+    const st = flow.st[id] || "wait";
+    const ico = st === "done" ? "✓" : st === "active" ? '<span class="of-spin"></span>' : st === "error" ? "✕" : "○";
+    const extra = st === "active" ? `${flow.det[id] || hint} · ${Math.round((Date.now() - flow.stepT0) / 1000)} sn` : st === "done" ? (flow.det[id] ? flow.det[id] + (flow.det[id + "_t"] ? " · " + flow.det[id + "_t"] : "") : flow.det[id + "_t"] || "") : st === "error" ? (flow.det[id] || "") : hint;
+    h += `<li class="of-${st}"><span class="of-ico">${ico}</span><span><b>${name}</b><small>${esc(extra)}</small></span></li>`;
+  }
+  h += "</ol>";
+  if (flow.url) h += `<p class="hint"><a href="${esc(flow.url)}" target="_blank" rel="noopener">GitHub'da sunucu işini canlı izle ↗</a></p>`;
+  if (flow.err) h += `<p class="hint err">${esc(flow.err)}</p>`;
+  if (flow.done) {
+    h += `<p class="of-sum">${esc(flow.done)}</p>`;
+    if (flow.warn.length) h += `<p class="hint"><b>Görselle karşılaştır:</b></p><ul class="of-warn">${flow.warn.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>`;
+    else h += `<p class="hint">Ölçü süreleri tutarlı, uyarı yok. Yine de perdeleri orijinal görselle bir kez karşılaştır.</p>`;
+    h += `<div class="row wrap"><button type="button" class="btn primary of-go">Çalışmaya başla</button><span class="hint">Düzeltme gerekirse aşağıdaki metinde yapıp Kaydet'e bas.</span></div>`;
+  }
+  document.querySelectorAll(".omr-flow").forEach((el) => {
+    el.hidden = false; el.innerHTML = h;
+    const go = el.querySelector(".of-go"); if (go) go.onclick = () => { $("#dlg-edit").close(); el.hidden = true; $("#omr-bar").hidden = true; };
+  });
+  const bar = $("#omr-bar");
+  if (bar) { bar.hidden = !($("#dlg-edit").open === false && (run || flow.done || flow.err)); const a = flow.steps.find(([id]) => flow.st[id] === "active"); bar.textContent = run ? `⏳ Nota okunuyor: ${a ? a[1] : ""} · ${total} sn (Parçalar'da ayrıntı)` : flow.done ? "✅ Okunan parça hazır, Parçalar'da kontrol et" : "⚠️ Nota okunamadı, Parçalar'da ayrıntı"; }
+}
 function addImportedSong(res, imgs, msg, how) {
   const id = "p" + Date.now().toString(36);
   songs.push({ id, text: res.text }); LS.set("songs", songs);
   if (imgs && imgs.length) idb.set(id, imgs).catch(() => { });
   curId = id; $("#song-text").value = res.text; showParse();
   const p = parseSong(res.text);
-  const w = res.warnings.length ? ` Kontrol et (okuma hatası olabilir): ${res.warnings.slice(0, 8).join("; ")}${res.warnings.length > 8 ? " …" : ""}.` : " Süre denetiminde sorun çıkmadı.";
-  msg(`${how}: ${res.measures} ölçü (tekrarlarla ${res.played}), ${p.notes.length} nota${p.meta.tempo ? `, ♩=${p.meta.tempo}` : ", tempo yok (Tempoyu araştır ya da Tempo: satırı ekle)"}.${w} Perdeleri orijinal görselle karşılaştır; düzeltmeyi metinde yapıp Kaydet'e bas.`, false);
+  flowSet("convert", `${res.measures} ölçü`);
+  flow.warn = res.warnings;
+  flowEnd(true, `${how}: ${res.measures} ölçü (tekrarlarla ${res.played} ölçü çalınır), ${p.notes.length} nota, ${p.sections.length} bölüm${p.meta.tempo ? `, ♩=${p.meta.tempo}` : ". Notada tempo yok: hız sürgüsünü kullan ya da metne Tempo: satırı ekle"}.`);
+  msg("");
   loadSong();
 }
 async function importFree(files) {
@@ -1350,17 +1408,20 @@ async function importFree(files) {
   const msg = (t, err) => { msgEl.textContent = t; msgEl.className = "hint" + (err ? " err" : ""); };
   const cfg = ghCfg();
   if (!cfg) { msgEl.className = "hint err"; msgEl.innerHTML = 'Bu tarayıcıda GitHub bağlantısı bulunamadı. <a href="../#/settings" target="_blank">Bilet Radarı → Ayarlar</a>\'da bağlı olduğun bilgilerle bir kez "Bağlan ve kaydet"e bas; sonra buraya dönüp tekrar dene.'; return; }
+  msg("");
+  flowStart(FLOW_STEPS);
   try {
-    msg("Görsel hazırlanıyor…");
+    flowSet("prep", `${files.length} sayfa: ${files.map((f) => f.name).join(", ")}`);
     const thumbs = [];
     for (const f of files) if (!/pdf/i.test(f.type)) thumbs.push(await fileToJpeg(f));
     showThumbs(thumbs);
     const prepped = [];
     for (const f of files) prepped.push(await prepForOmr(f));
-    const { xmls } = await OMR.runOnGithub({ ...cfg, files: prepped, onStatus: (t) => msg(t) });
+    const { xmls } = await OMR.runOnGithub({ ...cfg, files: prepped, onStatus: (o) => flowSet(o.step, o.detail, o.url) });
+    flowSet("convert");
     const res = OMR.fromMusicXml(xmls, { title: files[0].name.replace(/\.\w+$/, "") });
     addImportedSong(res, thumbs, msg, "Audiveris okudu");
-  } catch (e) { msg("Nota okunamadı: " + e.message, true); }
+  } catch (e) { if (e.url) flow.url = e.url; flowEnd(false, "Nota okunamadı: " + e.message); }
 }
 async function importMusicXml(files) {
   const msgEl = $("#omr-msg");
@@ -1369,6 +1430,7 @@ async function importMusicXml(files) {
     const xmls = [];
     for (const f of files) xmls.push(await OMR.readMusicXml(await f.arrayBuffer()));
     const res = OMR.fromMusicXml(xmls, { title: files[0].name.replace(/\.\w+$/, "") });
+    flowStart([["convert", "Parçaya çevriliyor", "MusicXML okunuyor"]]); flowSet("convert");
     addImportedSong(res, null, msg, "MusicXML alındı");
   } catch (e) { msg("MusicXML okunamadı: " + e.message, true); }
 }
@@ -1562,3 +1624,5 @@ importFromHash();
 window.addEventListener("hashchange", importFromHash);
 speedLbl();
 requestAnimationFrame(frame);
+$("#omr-bar").onclick = () => $("#btn-edit").click();
+$("#dlg-edit").addEventListener("close", () => { if (flow.t0) flowRender(); });
