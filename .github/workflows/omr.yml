@@ -1,0 +1,58 @@
+name: Nota okuma (Audiveris)
+
+# Bağlama Çalıştırıcı bir nota görselini geçici "omr/…" dalına gönderince çalışır.
+# Audiveris (ücretsiz, açık kaynak OMR) görseli MusicXML'e çevirir ve sonucu aynı dala yazar;
+# uygulama sonucu indirip dalı siler. Yapay zekâ kullanılmaz.
+on:
+  push:
+    branches: ["omr/**"]
+  workflow_dispatch: {}   # elle çalıştırınca örnek görselle deneme yapar, hiçbir şey yazmaz
+
+permissions:
+  contents: write
+
+concurrency:
+  group: omr-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  AUDIVERIS_VERSION: "5.11.0"
+
+jobs:
+  oku:
+    if: github.actor != 'github-actions[bot]' && !contains(github.event.head_commit.message, '[omr-sonuc]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            omr-in
+            omr-out
+            .github/omr
+      - name: Audiveris ve OCR dilleri (önbellekten)
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: ~/aud
+          key: audiveris-${{ env.AUDIVERIS_VERSION }}-tess-tur-eng
+      - name: Audiveris indir
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/aud/tess && cd ~/aud
+          curl -fsSL -o aud.deb "https://github.com/Audiveris/audiveris/releases/download/${AUDIVERIS_VERSION}/Audiveris-${AUDIVERIS_VERSION}-ubuntu24.04-x86_64.deb"
+          dpkg-deb -x aud.deb x && rm aud.deb
+          for l in eng tur; do curl -fsSL -o "tess/$l.traineddata" "https://raw.githubusercontent.com/tesseract-ocr/tessdata/main/$l.traineddata"; done
+      - name: Notayı oku
+        run: |
+          export TESSDATA_PREFIX="$HOME/aud/tess"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then mkdir -p omr-in && cp .github/omr/ornek.png omr-in/01.png; fi
+          bash .github/omr/run.sh "$HOME/aud/x/opt/audiveris/bin/Audiveris"
+      - name: Sonucu dala yaz
+        if: github.event_name == 'push'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f omr-out
+          git commit -m "Nota okuma sonucu [omr-sonuc]"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
