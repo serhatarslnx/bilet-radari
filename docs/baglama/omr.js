@@ -280,7 +280,8 @@
       return r;
     };
     const json = async (p, o) => (await api(p, o)).json();
-    onStatus("GitHub'a gönderiliyor…");
+    const mb = files.reduce((a, f) => a + f.size, 0) / 1048576;
+    onStatus({ step: "send", detail: `${files.length} dosya, ${mb.toFixed(1)} MB` });
     const head = await json(`/git/ref/heads/${branch}`);
     const base = await json(`/git/commits/${head.object.sha}`);
     const tree = [];
@@ -303,24 +304,22 @@
         const sec = Math.round((Date.now() - t0) / 1000);
         const r = await api(`/contents/omr-out/status.json?ref=${encodeURIComponent(name)}`, { allow404: true, headers: { Accept: "application/vnd.github.raw" } });
         if (r.ok) { status = await r.json(); break; }
-        let run = "";
-        if (sec % 30 < 6) {
-          const rr = await api(`/actions/runs?branch=${encodeURIComponent(name)}&per_page=1`, { allow404: true }).catch(() => null);
-          if (rr && rr.ok) {
-            const w = (await rr.json()).workflow_runs?.[0];
-            if (w && w.status === "completed" && w.conclusion !== "success") {
-              await sleep(4000);
-              const r2 = await api(`/contents/omr-out/status.json?ref=${encodeURIComponent(name)}`, { allow404: true, headers: { Accept: "application/vnd.github.raw" } });
-              if (r2.ok) { status = await r2.json(); break; }
-              throw new Error(`Okuma işi başarısız oldu (${w.conclusion}). Ayrıntı: ${w.html_url}`);
-            }
-            run = w ? (w.status === "queued" ? " (sırada)" : w.status === "in_progress" ? " (okunuyor)" : "") : " (iş başlatılıyor)";
-          }
+        const rr = await api(`/actions/runs?branch=${encodeURIComponent(name)}&per_page=1`, { allow404: true }).catch(() => null);
+        let w = null;
+        if (rr && rr.ok) w = (await rr.json()).workflow_runs?.[0] || null;
+        if (w && w.status === "completed" && w.conclusion !== "success") {
+          await sleep(4000);
+          const r2 = await api(`/contents/omr-out/status.json?ref=${encodeURIComponent(name)}`, { allow404: true, headers: { Accept: "application/vnd.github.raw" } });
+          if (r2.ok) { status = await r2.json(); break; }
+          const e = new Error(`Sunucudaki okuma işi başarısız oldu (${w.conclusion}).`); e.url = w.html_url; throw e;
         }
-        onStatus(`Audiveris notayı okuyor… ${sec} sn${run}. İlk çalıştırma 1-2 dakika sürebilir.`);
+        if (!w || w.status === "queued" || w.status === "waiting" || w.status === "requested" || w.status === "pending")
+          onStatus({ step: "queue", detail: w ? "GitHub boş bir sunucu ayırıyor" : "iş oluşturuluyor", url: w?.html_url, sec });
+        else onStatus({ step: "read", detail: "sunucuda çalışıyor", url: w.html_url, sec });
       }
       if (!status) throw new Error("Zaman aşımı: okuma 20 dakikada bitmedi");
       const outs = [];
+      onStatus({ step: "fetch", detail: `${(status.outputs || []).length} MusicXML dosyası` });
       for (const o of status.outputs || []) {
         const r = await api(`/contents/omr-out/${encodeURIComponent(o)}?ref=${encodeURIComponent(name)}`, { headers: { Accept: "application/vnd.github.raw" } });
         outs.push(await readMusicXml(await r.arrayBuffer()));
