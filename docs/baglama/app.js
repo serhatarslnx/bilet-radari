@@ -15,7 +15,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<
 
 /* ======================= Ayarlar ======================= */
 const DEFAULTS = { apiKey: "", model: "claude-opus-5-5", offset: -1200, tol: 35, octFree: true, gate: 0.01, latency: 80,
-  passAcc: 90, passCount: 2, neck: "uzun", duzen: "baglama", dem: true, fill: false, verify: true, akort: "Do-Fa-Sib", uclu: "duu", tzSheet: false };
+  passAcc: 90, passCount: 2, neck: "uzun", duzen: "baglama", dem: true, fill: false, verify: true, akort: "Do-Fa-Sib", uclu: "duu", tzSheet: false, ghRepo: "", ghToken: "" };
 let S = { ...DEFAULTS, ...LS.get("settings", {}) };
 const saveSettings = () => LS.set("settings", S);
 
@@ -1309,6 +1309,70 @@ Yanıtında tek bir \`\`\`baglama kod bloğu ver. Ardından en fazla 4 cümleyle
   return { text: out, note };
 }
 
+/* ======================= Ücretsiz nota okuma (Audiveris, GitHub Actions) ======================= */
+const OMR_REPO = "serhatarslnx/bilet-radari";
+function ghCfg() {
+  if (S.ghToken) return { repo: S.ghRepo || OMR_REPO, token: S.ghToken, branch: "main", from: "ayar" };
+  try { const r = JSON.parse(localStorage.getItem("radar.cfg")); if (r && r.token && r.repo) return { repo: r.repo, token: r.token, branch: r.branch || "main", from: "radar" }; } catch { }
+  return null;
+}
+function ghState() {
+  const c = ghCfg();
+  return !c ? "Bağlı değil: aşağıya bir GitHub anahtarı gir." : c.from === "radar" ? `Bilet Radarı'nın bağlantısı kullanılıyor (${c.repo}).` : `Bağlı: ${c.repo}`;
+}
+/** Audiveris için görseli hazırlar: gri, uzun kenar ~4000 px, en çok 18 MP. PDF olduğu gibi gider. */
+async function prepForOmr(file) {
+  if (/pdf$/i.test(file.type) || /\.pdf$/i.test(file.name)) return file;
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error(file.name + " açılamadı")); i.src = url; });
+    const w = img.naturalWidth, h = img.naturalHeight;
+    const k = Math.min(2, 4000 / Math.max(w, h), Math.sqrt(18e6 / (w * h)));
+    const c = document.createElement("canvas"); c.width = Math.round(w * k); c.height = Math.round(h * k);
+    const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height);
+    x.filter = "grayscale(1)"; x.imageSmoothingQuality = "high"; x.drawImage(img, 0, 0, c.width, c.height);
+    const blob = await new Promise((r) => c.toBlob(r, "image/png"));
+    return new File([blob], file.name.replace(/\.\w+$/, "") + ".png", { type: "image/png" });
+  } finally { URL.revokeObjectURL(url); }
+}
+function addImportedSong(res, imgs, msg, how) {
+  const id = "p" + Date.now().toString(36);
+  songs.push({ id, text: res.text }); LS.set("songs", songs);
+  if (imgs && imgs.length) idb.set(id, imgs).catch(() => { });
+  curId = id; $("#song-text").value = res.text; showParse();
+  const p = parseSong(res.text);
+  const w = res.warnings.length ? ` Kontrol et (okuma hatası olabilir): ${res.warnings.slice(0, 8).join("; ")}${res.warnings.length > 8 ? " …" : ""}.` : " Süre denetiminde sorun çıkmadı.";
+  msg(`${how}: ${res.measures} ölçü (tekrarlarla ${res.played}), ${p.notes.length} nota${p.meta.tempo ? `, ♩=${p.meta.tempo}` : ", tempo yok (Tempoyu araştır ya da Tempo: satırı ekle)"}.${w} Perdeleri orijinal görselle karşılaştır; düzeltmeyi metinde yapıp Kaydet'e bas.`, false);
+  loadSong();
+}
+async function importFree(files) {
+  const msgEl = $("#omr-msg");
+  const msg = (t, err) => { msgEl.textContent = t; msgEl.className = "hint" + (err ? " err" : ""); };
+  const cfg = ghCfg();
+  if (!cfg) { msg("Önce Ayarlar → Ücretsiz nota okuma bölümünde GitHub bağlantısını kur (bir kez).", true); return; }
+  try {
+    msg("Görsel hazırlanıyor…");
+    const thumbs = [];
+    for (const f of files) if (!/pdf/i.test(f.type)) thumbs.push(await fileToJpeg(f));
+    showThumbs(thumbs);
+    const prepped = [];
+    for (const f of files) prepped.push(await prepForOmr(f));
+    const { xmls } = await OMR.runOnGithub({ ...cfg, files: prepped, onStatus: (t) => msg(t) });
+    const res = OMR.fromMusicXml(xmls, { title: files[0].name.replace(/\.\w+$/, "") });
+    addImportedSong(res, thumbs, msg, "Audiveris okudu");
+  } catch (e) { msg("Nota okunamadı: " + e.message, true); }
+}
+async function importMusicXml(files) {
+  const msgEl = $("#omr-msg");
+  const msg = (t, err) => { msgEl.textContent = t; msgEl.className = "hint" + (err ? " err" : ""); };
+  try {
+    const xmls = [];
+    for (const f of files) xmls.push(await OMR.readMusicXml(await f.arrayBuffer()));
+    const res = OMR.fromMusicXml(xmls, { title: files[0].name.replace(/\.\w+$/, "") });
+    addImportedSong(res, null, msg, "MusicXML alındı");
+  } catch (e) { msg("MusicXML okunamadı: " + e.message, true); }
+}
+
 async function importFromImages(files) {
   const msgEl = $("#ai-msg");
   const msg = (t, err) => { msgEl.textContent = t; msgEl.className = "hint" + (err ? " err" : ""); };
@@ -1419,6 +1483,8 @@ $("#btn-del").onclick = () => {
   if (!songs.length) songs = [{ id: "ornek", text: SAMPLE }];
   LS.set("songs", songs); curId = songs[0].id; $("#dlg-edit").close(); loadSong();
 };
+$("#omr-in").onchange = (e) => { const f = [...e.target.files]; e.target.value = ""; if (f.length) importFree(f); };
+$("#mxl-in").onchange = (e) => { const f = [...e.target.files]; e.target.value = ""; if (f.length) importMusicXml(f); };
 $("#img-in").onchange = (e) => { const f = [...e.target.files]; e.target.value = ""; if (f.length) importFromImages(f); };
 $("#btn-ai-convert").onclick = aiConvert;
 $("#btn-ai-tempo").onclick = () => { const s = curSong(); s.text = $("#song-text").value; LS.set("songs", songs); researchTempo(); };
@@ -1428,6 +1494,7 @@ function fillSettings() {
   $("#s-offset").value = S.offset; $("#s-octfree").checked = S.octFree; $("#s-tol").value = S.tol; $("#s-gate").value = S.gate;
   $("#s-lat").value = S.latency; $("#s-pass").value = S.passAcc; $("#s-count").value = S.passCount; $("#s-key").value = S.apiKey; $("#s-model").value = S.model;
   $("#s-neck").value = S.neck; $("#s-duzen").value = S.duzen; $("#s-dem").checked = S.dem; $("#s-fill").checked = S.fill; $("#s-verify").checked = S.verify; $("#s-akort").value = S.akort || ""; $("#s-uclu").value = S.uclu; $("#s-tzsheet").checked = S.tzSheet;
+  $("#s-ghrepo").value = S.ghRepo || ""; $("#s-ghtoken").value = S.ghToken || ""; $("#gh-state").textContent = ghState();
 }
 $("#btn-settings").onclick = () => { fillSettings(); $("#calib-msg").textContent = ""; $("#dlg-settings").showModal(); };
 $("#btn-s-save").onclick = () => {
@@ -1435,6 +1502,7 @@ $("#btn-s-save").onclick = () => {
   S.latency = +$("#s-lat").value || 0; S.passAcc = +$("#s-pass").value || 90; S.passCount = +$("#s-count").value || 1;
   S.apiKey = $("#s-key").value.trim(); S.model = $("#s-model").value.trim() || DEFAULTS.model;
   S.neck = $("#s-neck").value; S.duzen = $("#s-duzen").value; S.dem = $("#s-dem").checked; S.fill = $("#s-fill").checked; S.verify = $("#s-verify").checked; S.akort = $("#s-akort").value.trim(); S.uclu = $("#s-uclu").value; S.tzSheet = $("#s-tzsheet").checked;
+  S.ghRepo = $("#s-ghrepo").value.trim().replace(/^https:\/\/github\.com\//, "").replace(/\/$/, ""); S.ghToken = $("#s-ghtoken").value.trim();
   saveSettings(); pluckCache.clear(); $("#dlg-settings").close(); loadSong();
 };
 $("#btn-calib").onclick = startCalib;

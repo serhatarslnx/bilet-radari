@@ -92,7 +92,15 @@
     <form method="dialog" class="dlg-in">
       <div class="row"><h3>Parça</h3><span class="spacer"></span><button class="btn ghost" value="close">Kapat</button></div>
       <div class="img-drop">
-        <a class="btn primary" href="https://claude.ai/artifact/CFbGWFgMoVARvfdb3A4LBz" target="_blank" rel="noopener">✨ Notayı yapay zekâyla hazırla (anahtarsız)</a>
+        <label class="btn primary">📷 Notayı ücretsiz oku (Audiveris)
+          <input type="file" id="omr-in" accept="image/*,application/pdf" multiple hidden></label>
+        <label class="btn">MusicXML aç
+          <input type="file" id="mxl-in" accept=".mxl,.musicxml,.xml,application/vnd.recordare.musicxml,application/vnd.recordare.musicxml+xml" multiple hidden></label>
+        <span class="hint">Yapay zekâ kullanmaz, Claude kredisi harcamaz. Görsel GitHub'daki Audiveris'e gider, porte birebir okunur (süreler, kirişler, esler, tekrarlar, dönüşler); 1-2 dakika sürer. Sayfaları sırayla seç.</span>
+        <p class="hint" id="omr-msg"></p>
+      </div>
+      <div class="img-drop">
+        <a class="btn" href="https://claude.ai/artifact/CFbGWFgMoVARvfdb3A4LBz" target="_blank" rel="noopener">✨ Notayı yapay zekâyla hazırla (anahtarsız)</a>
         <span class="hint">Claude'daki Nota hazırlayıcı açılır: fotoğrafı yükle; okuma, kontrol, tempo, parmak ve tezene kendiliğinden yapılır, "Bağlama Çalıştırıcı'da aç" ile parça buraya gelir.</span>
       </div>
       <div class="img-drop">
@@ -143,6 +151,12 @@
         <label>En az doğruluk (%) <input type="number" id="s-pass" min="50" max="100" step="5"></label>
         <label>Kaç kez tutturulsun <input type="number" id="s-count" min="1" max="10"></label>
       </fieldset>
+      <fieldset><legend>Ücretsiz nota okuma (GitHub + Audiveris)</legend>
+        <p class="hint" id="gh-state"></p>
+        <p class="hint">Bu cihazda Bilet Radarı bağlıysa ayrıca bir şey gerekmez. Değilse: github.com → Settings → Developer settings → Fine-grained tokens → yalnızca bu depo, <b>Contents: Read and write</b> ve <b>Actions: Read</b>. Anahtar yalnızca bu cihazda saklanır.</p>
+        <label>Depo <input type="text" id="s-ghrepo" placeholder="serhatarslnx/bilet-radari" autocapitalize="off" spellcheck="false"></label>
+        <label>GitHub anahtarı <input type="password" id="s-ghtoken" autocomplete="off" placeholder="github_pat_…"></label>
+      </fieldset>
       <fieldset><legend>Yapay zekâ (Claude)</legend>
         <p class="hint">Tempo araştırma, nota dönüştürme ve koçluk için kullanılır. Anahtar yalnızca bu cihazda saklanır ve sadece api.anthropic.com'a gönderilir. Anahtarı console.anthropic.com → API Keys sayfasından alabilirsin.</p>
         <label>API anahtarı <input type="password" id="s-key" autocomplete="off" placeholder="sk-ant-..."></label>
@@ -158,6 +172,7 @@
   </dialog>
 
   <script src="vendor/vexflow-bravura.js"></script>
+  <script src="omr.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
