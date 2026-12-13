@@ -29,6 +29,25 @@ const ACC_TXT = { 100: "♯", "-100": "♭", "-50": "♭½", 50: "♯½", 0: "" 
 const ACC_VF = { 100: "#", "-100": "b", "-50": "bs", 50: "+" };
 const TOKEN = /^(do|re|mi|fa|sol|la|si|[a-g])(#|♯|b|♭|k|\+)?(\d)?(?::(\d*\.?\d+(?:\/\d+)?))?(?:@([0-5])?([↓↑duDU])?)?(~)?$/i;
 const REST = /^(-|sus)(?::(\d*\.?\d+(?:\/\d+)?))?$/i;
+/** "Donanım: Sib, Mib" → { map: {harf: sent}, spec: VexFlow anahtar adı, alter } */
+const SHARP_ORDER = [3, 0, 4, 1, 5, 2, 6], FLAT_ORDER = [6, 2, 5, 1, 4, 0, 3]; // Fa Do Sol Re La Mi Si / Si Mi La Re Sol Do Fa
+const KEY_SHARP = ["C", "G", "D", "A", "E", "B", "F#", "C#"], KEY_FLAT = ["C", "F", "Bb", "Eb", "Ab", "Db", "Gb", "Cb"];
+function parseKey(v) {
+  const map = {}; let n = 0;
+  for (const t of String(v).split(/[\s,;/]+/)) {
+    const m = t.match(/^(do|re|mi|fa|sol|la|si|[a-g])(#|♯|b|♭|k|\+)$/i); if (!m) continue;
+    map[LETTER[m[1].toLowerCase()]] = ACC[m[2]] ?? ACC[m[2].toLowerCase()]; n++;
+  }
+  if (!n) return null;
+  const ks = Object.keys(map).map(Number), sharp = ks.every((k) => map[k] > 0), flat = ks.every((k) => map[k] < 0);
+  let spec = null, alter = null;
+  const ord = sharp ? SHARP_ORDER : flat ? FLAT_ORDER : null;
+  if (ord && ks.length <= 7 && ord.slice(0, ks.length).every((k) => k in map)) {
+    spec = (sharp ? KEY_SHARP : KEY_FLAT)[ks.length];
+    alter = ord.slice(0, ks.length).map((k) => ACC_VF[map[k]]);
+  }
+  return { map, spec, alter };
+}
 /** "Akort: Do-Fa-Sib" → alt telin sesi; yazılı La4'ün çalınan yüksekliği (sent, 440 Hz'e göre) */
 function akortOffset(v) {
   const m = String(v).trim().match(/^(do|re|mi|fa|sol|la|si|[a-g])(#|♯|b|♭)?/i);
@@ -66,8 +85,8 @@ function usulInfo(usul) {
 }
 
 function parseSong(text) {
-  const meta = { title: "", artist: "", tempo: null, usul: "", tempoSource: "", source: "", duzen: "", akort: "", akortOffset: null };
-  const notes = [], lines = [], sections = [], bars = [], errors = [];
+  const meta = { title: "", artist: "", tempo: null, usul: "", tempoSource: "", source: "", duzen: "", akort: "", akortOffset: null, key: null };
+  const notes = [], lines = [], sections = [], bars = [], errors = [], printed = new Map();
   let beat = 0, prev = 0, pendingComment = "", sec = null, lastLine = null;
   const ensureSec = () => { if (!sec) { sec = { name: "Bölüm 1", lines: [] }; sections.push(sec); } };
   text.split(/\r?\n/).forEach((raw, ln) => {
@@ -83,15 +102,16 @@ function parseSong(text) {
       }
       return;
     }
-    const h = line.match(/^#{1,3}\s*(.+)$/);
+    const h = line.match(/^#{1,3}(?!\d)\s*(.+)$/);
     if (h) { sec = { name: h[1].trim(), lines: [] }; sections.push(sec); return; }
-    const m = line.match(/^(başlık|baslik|title|tempo|usul|ölçü|olcu|tempokaynak|kaynak|derleyen|notaya alan|notalayan|söz-müzik|söz müzik|söz\/müzik|sanatçı|sanatci|besteci|yöre|yore|düzen|duzen|akort|üçlü|uclu)\s*:\s*(.*)$/i);
+    const m = line.match(/^(başlık|baslik|title|tempo|usul|ölçü|olcu|tempokaynak|kaynak|derleyen|notaya alan|notalayan|söz-müzik|söz müzik|söz\/müzik|sanatçı|sanatci|besteci|yöre|yore|düzen|duzen|akort|üçlü|uclu|donanım|donanim)\s*:\s*(.*)$/i);
     if (m) {
       const k = m[1].toLocaleLowerCase("tr");
       const v = m[2].trim();
       if (k.startsWith("ba") || k === "title") meta.title = v;
       else if (k === "düzen" || k === "duzen") { const d = v.toLocaleLowerCase("tr"); meta.duzen = /kara|bozuk/.test(d) ? "bozuk" : /ba[gğ]lama|normal/.test(d) ? "baglama" : ""; }
       else if (k === "üçlü" || k === "uclu") meta.uclu = /↓\s*↓|d\s*d|2\s*aşağı/i.test(v) ? "ddu" : "duu";
+      else if (k === "donanım" || k === "donanim") meta.key = parseKey(v);
       else if (k === "akort") { meta.akort = v; meta.akortOffset = akortOffset(v); }
       else if (k === "tempo") { const n = parseFloat(v); if (n > 0) meta.tempo = n; }
       else if (k === "tempokaynak") meta.tempoSource = v;
@@ -106,6 +126,7 @@ function parseSong(text) {
     for (let tok of line.split(/[\s,]+/)) {
       if (!tok) continue;
       if (/^\|+[:]?$|^:\|+$|^\|\|$/.test(tok)) { bars.push(beat); continue; }
+      const pm = tok.match(/^#(\d+)$/); if (pm) { printed.set(+beat.toFixed(4), +pm[1]); continue; } // notadaki ölçü numarası
       const lead = tok.startsWith("|"), trail = tok.endsWith("|");
       tok = tok.replace(/\|/g, "");
       if (lead) bars.push(beat);
@@ -126,7 +147,7 @@ function parseSong(text) {
         const tz = r[6] ? (/[↓d]/i.test(r[6]) ? "↓" : "↑") : null;
         if (!(dur > 0)) { errors.push(`Satır ${ln + 1}: "${tok}" süresi okunamadı`); continue; }
         const oct = 4 + Math.round((c - st) / 1200);
-        const n = { c, dur, beat, line: lines.length, label: LET_NAME[li] + ACC_TXT[accV], key: `${LET_LATIN[li]}/${oct}`, vfAcc: ACC_VF[accV], tie: !!r[7], fing, tz, bOpen, bClose };
+        const n = { c, dur, beat, line: lines.length, label: LET_NAME[li] + ACC_TXT[accV], key: `${LET_LATIN[li]}/${oct}`, vfAcc: ACC_VF[accV], tie: !!r[7], fing, tz, bOpen, bClose, li, oct, accV };
         const p = notes[notes.length - 1];
         if (p && p.tie && p.c === c) n.tied = true; // bağ: önceki notanın devamı
         notes.push(n); prev = c; beat += dur;
@@ -143,7 +164,7 @@ function parseSong(text) {
   const U = usulInfo(meta.usul);
   let barList = bars;
   if (!bars.length) { barList = []; for (let b = U.bar; b < beat - 1e-6; b += U.bar) barList.push(b); }
-  return { meta, notes, lines, sections: secs, bars: barList, errors, totalBeats: beat, usul: U };
+  return { meta, notes, lines, sections: secs, bars: barList, errors, totalBeats: beat, usul: U, printed };
 }
 
 /* Çalışma planı: küçük parçalar → büyük parçalar → tamamı */
@@ -747,6 +768,9 @@ function measures() {
     m.end = i;
     if (m.end > m.start) { m.no = ms.length + 1; ms.push(m); }
   }
+  // notada basılı ölçü numaraları (tekrarlar açıldığında 11 12 … 11 12 diye görünür)
+  let last = null;
+  ms.forEach((m) => { const p = song.printed?.get(+m.b0.toFixed(4)); m.pno = p != null ? p : last != null ? last + 1 : m.no; last = m.pno; });
   ms.forEach((m) => {
     let w = 26;
     for (let j = m.start; j < m.end; j++) {
@@ -760,16 +784,17 @@ function measures() {
 }
 function measureOf(i) {
   const L = layout(canvas.clientWidth || 800);
-  const m = L.ms.find((m) => i >= m.start && i < m.end); return m ? m.no : "?";
+  const m = L.ms.find((m) => i >= m.start && i < m.end); return m ? m.pno : "?";
 }
 function layout(W) {
   if (layoutCache && layoutCache.W === W && layoutCache.song === song) return layoutCache;
   const ms = measures(), rows = [], margin = 12;
   let cur = null;
   for (const m of ms) {
-    const pre = rows.length === 0 && !cur ? (song.usul.ts ? 74 : 50) : 50;
+    const kw = song.meta.key && song.meta.key.spec ? 10 * song.meta.key.alter.length : 0;
+    const pre = (rows.length === 0 && !cur ? (song.usul.ts ? 74 : 50) : 50) + kw;
     if (!cur) cur = { ms: [], used: pre, pre };
-    if (cur.ms.length && cur.used + m.w > W - 2 * margin) { rows.push(cur); cur = { ms: [], used: 50, pre: 50 }; }
+    if (cur.ms.length && cur.used + m.w > W - 2 * margin) { rows.push(cur); cur = { ms: [], used: 50 + kw, pre: 50 + kw }; }
     cur.ms.push(m); cur.used += m.w;
   }
   if (cur && cur.ms.length) rows.push(cur);
@@ -811,7 +836,15 @@ function renderRow(L, ri, W, dpr) {
   const allNotes = [];
   row.ms.forEach((m, j) => {
     const st = new VF.Stave(m.x, 22, m.width, { space_above_staff_ln: 2, space_below_staff_ln: 3, fill_style: "#444" });
-    if (j === 0) { st.addClef("treble", "default", "8vb"); if (ri === 0 && song.usul.ts) st.addTimeSignature(song.usul.ts); }
+    const K = song.meta.key;
+    if (j === 0) {
+      st.addClef("treble", "default", "8vb");
+      if (K && K.spec && K.spec !== "C") { try { st.addModifier(new VF.KeySignature(K.spec, undefined, K.alter)); } catch { } }
+      if (ri === 0 && song.usul.ts) st.addTimeSignature(song.usul.ts);
+      st.setMeasure(m.pno);
+    }
+    const accState = new Map(); // ölçü içinde değişiklik işareti bir kez yazılır
+    const keyAcc = (n) => (K && K.spec ? K.map[n.li] || 0 : 0);
     if (m.no === L.ms.length) st.setEndBarType(VF.Barline.type.END);
     st.setContext(vctx).draw();
     staffTop = st.getYForLine(0); staffBot = st.getYForLine(4);
@@ -821,7 +854,11 @@ function renderRow(L, ri, W, dpr) {
       const rest = n.c == null;
       const sn = new VF.StaveNote({ keys: [rest ? "b/4" : n.key], duration: d.dur + (rest ? "r" : ""), clef: "treble", auto_stem: true, dots: d.dots });
       if (d.dots) VF.Dot.buildAndAttach([sn], { all: true });
-      if (!rest && n.vfAcc && !n.tied) sn.addModifier(new VF.Accidental(n.vfAcc), 0);
+      if (!rest && !n.tied && n.li != null) {
+        const k = n.li + "/" + n.oct, cur = accState.has(k) ? accState.get(k) : keyAcc(n);
+        if (n.accV !== cur) sn.addModifier(new VF.Accidental(n.accV === 0 ? "n" : ACC_VF[n.accV]), 0);
+        accState.set(k, n.accV);
+      }
       if (!rest && !n.tied) {
         const a = new VF.Annotation(nl(n)).setVerticalJustification(VF.Annotation.VerticalJustify.TOP);
         a.setFont("Arial", 11, "bold"); sn.addModifier(a, 0);
@@ -940,7 +977,7 @@ function draw(now) {
   const ri = rowOfNote(L, S0.curIdx);
   const meas = L.ms.find((m) => S0.curIdx >= m.start && S0.curIdx < m.end);
   ctx.textAlign = "left"; ctx.fillStyle = "#1d2333"; ctx.font = "700 13px system-ui, sans-serif";
-  ctx.fillText(`SATIR ${ri + 1} / ${L.rows.length}   •   ÖLÇÜ ${meas ? meas.no : "-"}${run.kind === "wait" && run.active ? "   •   BEKLEYEN MOD" : run.kind === "tempo" && run.active ? "   •   TEMPOLU MOD" : ""}`, 16, y + 16);
+  ctx.fillText(`SATIR ${ri + 1} / ${L.rows.length}   •   ÖLÇÜ ${meas ? meas.pno : "-"}${run.kind === "wait" && run.active ? "   •   BEKLEYEN MOD" : run.kind === "tempo" && run.active ? "   •   TEMPOLU MOD" : ""}`, 16, y + 16);
   y += 22;
   const r1 = renderRow(L, ri, W, dprNow);
   ctx.fillStyle = "#fff"; rr(ctx, 8, y, W - 16, ROW_H, 8); ctx.fill();
@@ -1176,6 +1213,8 @@ const FORMAT_DOC = `UYGULAMANIN NOTA BİÇİMİ
 - Ritmi notada nasıl yazılmışsa öyle yaz: senkopları (es + vuruş dışı başlayan notalar, vuruşu aşan notalar, bağlar) düzeltme, sadeleştirme. Esleri atlama.
 - Perdeyi portedeki nota başının yerinden oku; nota üstündeki yazılı ad ile çelişirse porteye ve parmak numarasına güven.
 - Kiriş grupları: notada birbirine bağlı (kirişli) sekizlik/onaltılıkları köşeli parantezle yaz: [Fa5:1/2@4u Mi5:1/2@3d Re5:1/2@2u]. Tek başına (bayraklı) notayı paranteze alma.
+- Donanım (anahtar yanındaki işaretler) varsa başlık olarak yaz: "Donanım: Sib Mib". Notaları yine gerçek perdeleriyle yaz (Sib4).
+- Notada basılı ölçü numarasını satırın başına #numara olarak yaz: "#11 Re5:1 ... |".
 - Tekrar işaretleri (|: :|) ve 1./2. dönüşler (volta) açılarak, çalınış sırasıyla yazılır.
 - İcra notu: satırın üstüne "// ..." (hangi tel, tezene, süsleme, çarpma).
 Çalgı: uzun sap bağlama (alt tel La, melodi çoğunlukla alt telde).`;
