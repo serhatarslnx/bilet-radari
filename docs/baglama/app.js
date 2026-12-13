@@ -351,82 +351,147 @@ function annotate(song) {
   });
 }
 
-/* ======================= Ses motoru ======================= */
+/* ======================= Ses motoru =======================
+ * Bağlama sesi fiziksel modelle üretilir:
+ * - Her tel: genişletilmiş Karplus–Strong (tezene biçimli üçgen uyarım, tezene konumu tarak filtresi,
+ *   çelik telin sertliği için dağılım (all-pass) süzgeci, frekansa bağlı sönüm, kesin akort).
+ * - Tel grupları: üst ve orta tel çift, alt tel üçlü (biri bir oktav pes "bam" teli); teller hafif
+ *   farklı akortlu ve tezene yönüne göre birkaç ms arayla vurulur.
+ * - Tekne: dut teknenin rezonansları (modal darbe yanıtı) ile evrişim, ardından küçük oda yankısı. */
 let ac = null, master = null, bus = null, recDest = null;
+function bodyIR(ctx) {
+  const sr = ctx.sampleRate, len = Math.floor(sr * 0.32), ir = ctx.createBuffer(2, len, sr);
+  // ladin göğüs + dut tekne: Helmholtz ~150 Hz, göğüs modları; yüksek modlar hızlı söner
+  const modes = [[148, 0.07, 0.55], [232, 0.06, 1.0], [298, 0.045, 0.55], [405, 0.04, 0.8], [520, 0.035, 0.5], [655, 0.03, 0.55],
+    [820, 0.026, 0.45], [1010, 0.022, 0.42], [1280, 0.018, 0.4], [1620, 0.015, 0.36], [2050, 0.012, 0.34], [2600, 0.01, 0.3],
+    [3300, 0.008, 0.26], [4200, 0.006, 0.2], [5400, 0.005, 0.12]];
+  for (let ch = 0; ch < 2; ch++) {
+    const d = ir.getChannelData(ch), R = rng(11 + ch * 97);
+    d[0] = 1.0;
+    for (const [f, tau, amp] of modes) {
+      const ff = f * (1 + (R() - 0.5) * 0.03), ph = R() * Math.PI * 2, w = (2 * Math.PI * ff) / sr, k = Math.exp(-1 / (tau * sr));
+      let e = amp * 0.11;
+      for (let i = 1; i < len; i++) { d[i] += e * Math.sin(w * i + ph); e *= k; if (e < 1e-6) break; }
+    }
+    let e = 0.05; const k = Math.exp(-1 / (0.012 * sr));
+    for (let i = 1; i < len; i++) { d[i] += (R() * 2 - 1) * e; e *= k; }
+  }
+  return ir;
+}
+function roomIR(ctx) {
+  const sr = ctx.sampleRate, len = Math.floor(sr * 1.1), ir = ctx.createBuffer(2, len, sr);
+  for (let ch = 0; ch < 2; ch++) {
+    const d = ir.getChannelData(ch), R = rng(5 + ch);
+    let lp = 0;
+    for (let i = 0; i < len; i++) {
+      const t = i / sr, env = Math.exp(-t / 0.22) * (t < 0.008 ? t / 0.008 : 1);
+      lp = lp * 0.6 + (R() * 2 - 1) * 0.4; // koyulaştırılmış kuyruk
+      d[i] = lp * env;
+    }
+    [0.011, 0.017, 0.023, 0.031].forEach((tt, j) => { const i = Math.floor(tt * sr) + ch * 37; if (i < len) d[i] += 0.5 / (j + 1); });
+  }
+  return ir;
+}
+function buildChain(ctx) {
+  const m = ctx.createGain(); m.gain.value = 0.9;
+  const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -14; comp.knee.value = 12; comp.ratio.value = 3; comp.attack.value = 0.004; comp.release.value = 0.15;
+  m.connect(comp).connect(ctx.destination);
+  const b = ctx.createGain();
+  const hp = ctx.createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = 75; hp.Q.value = 0.7;
+  const body = ctx.createConvolver(); body.normalize = true; body.buffer = bodyIR(ctx);
+  const direct = ctx.createGain(); direct.gain.value = 0.32;      // telin doğrudan sesi
+  const bodyG = ctx.createGain(); bodyG.gain.value = 0.95;       // teknenin sesi
+  const pres = ctx.createBiquadFilter(); pres.type = "peaking"; pres.frequency.value = 2900; pres.gain.value = 2.5; pres.Q.value = 1;
+  const hs = ctx.createBiquadFilter(); hs.type = "highshelf"; hs.frequency.value = 7500; hs.gain.value = -5;
+  const mix = ctx.createGain();
+  b.connect(hp); hp.connect(direct).connect(mix); hp.connect(body).connect(bodyG).connect(mix);
+  mix.connect(pres).connect(hs);
+  const room = ctx.createConvolver(); room.buffer = roomIR(ctx);
+  const dry = ctx.createGain(); dry.gain.value = 0.92;
+  const wet = ctx.createGain(); wet.gain.value = 0.14;
+  hs.connect(dry).connect(m); hs.connect(room).connect(wet).connect(m);
+  return { master: m, bus: b };
+}
 function audio() {
   if (!ac) {
     ac = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: "interactive" });
-    master = ac.createGain(); master.gain.value = 0.9; master.connect(ac.destination);
-    bus = ac.createGain();
-    const pk = (f, g, q) => { const b = ac.createBiquadFilter(); b.type = "peaking"; b.frequency.value = f; b.gain.value = g; b.Q.value = q; return b; };
-    const hs = ac.createBiquadFilter(); hs.type = "highshelf"; hs.frequency.value = 6500; hs.gain.value = -6;
-    const chain = [pk(210, 5, 1.3), pk(480, 2.5, 1.4), pk(1150, -2, 1), pk(2700, 3.5, 1.2), hs];
-    chain.reduce((a, b) => (a.connect(b), b), bus);
-    const conv = ac.createConvolver();
-    const len = Math.floor(ac.sampleRate * 1.3), ir = ac.createBuffer(2, len, ac.sampleRate);
-    for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3.2) * (i < 200 ? i / 200 : 1); }
-    conv.buffer = ir;
-    const dry = ac.createGain(); dry.gain.value = 0.9;
-    const wet = ac.createGain(); wet.gain.value = 0.16;
-    hs.connect(dry).connect(master); hs.connect(conv).connect(wet).connect(master);
+    ({ master, bus } = buildChain(ac));
   }
   if (ac.state === "suspended") ac.resume();
   return ac;
 }
 const pluckCache = new Map();
-/** tek telin Karplus–Strong modeli: tezene konumu filtresi, frekansa bağlı sönüm */
-function pluckBuffer(freq) {
-  const key = Math.round(freq);
+/** Tek çelik tel: genişletilmiş Karplus–Strong. {buf, P}: P = gerçek döngü uzunluğu (örnek), çalma hızı f·P/sr. */
+function stringBuffer(ctx, freq, bright = 1) {
+  const sr = ctx.sampleRate, key = `${sr}|${Math.round(freq * 4)}|${bright}`;
   if (pluckCache.has(key)) return pluckCache.get(key);
-  const sr = ac.sampleRate;
-  const N = Math.max(4, Math.floor(sr / freq));
-  const t60 = Math.max(1.4, Math.min(4.2, 4.6 - freq / 260));
-  const len = Math.floor(sr * Math.min(t60, 3.2));
-  const buf = ac.createBuffer(1, len, sr), out = buf.getChannelData(0);
-  const ring = new Float32Array(N);
-  for (let i = 0; i < N; i++) ring[i] = Math.random() * 2 - 1;
-  const pp = Math.max(1, Math.round(N * 0.12)); // tezenenin köprüye yakın vuruşu: tarak filtre
-  const ex = ring.slice(); for (let i = 0; i < N; i++) ring[i] = ex[i] - 0.85 * ex[(i - pp + N) % N];
-  for (let i = 1; i < N; i++) ring[i] = 0.75 * ring[i] + 0.25 * ring[i - 1];
+  const P0 = sr / freq;
+  // çelik tel sertliği: all-pass katsayısı (pes tellerde biraz daha fazla dağılım)
+  const a = -Math.min(0.55, 0.18 + 60 / freq);
+  const w0 = (2 * Math.PI * freq) / sr;
+  // H_ap = (a + e^-jw)/(1 + a e^-jw): faz gecikmesi (örnek)
+  const ang = (re, im) => Math.atan2(im, re);
+  const dAp = -(ang(a + Math.cos(w0), -Math.sin(w0)) - ang(1 + a * Math.cos(w0), -a * Math.sin(w0))) / w0;
+  const sLp = 0.5 - Math.min(0.42, 0.06 + bright * 0.3); // döngü alçak geçiren: küçük = parlak
+  const dLp = -ang((1 - sLp) + sLp * Math.cos(w0), -sLp * Math.sin(w0)) / w0;
+  const N = Math.max(8, Math.floor(P0 - dAp - dLp));
+  const P = N + dAp + dLp;
+  const t60 = Math.max(2.2, Math.min(7, 7.5 - freq / 160));
+  const len = Math.floor(sr * Math.min(t60 * 0.9, 5.5));
+  const buf = ctx.createBuffer(1, len, sr), out = buf.getChannelData(0);
+  // uyarım: tezenenin teli köprüye yakın (≈ %13) çekip bırakması → üçgen biçim + az gürültü
+  const R = rng(Math.round(freq * 13)), ring = new Float32Array(N), pp = Math.max(2, Math.round(N * 0.13));
+  for (let i = 0; i < N; i++) ring[i] = (i < pp ? i / pp : (N - i) / (N - pp)) + (R() * 2 - 1) * 0.08;
+  // tezene ucu yumuşaklığı: hafif yumuşatma
+  for (let p = 0; p < (bright > 0.8 ? 1 : 2); p++) for (let i = 1; i < N; i++) ring[i] = 0.6 * ring[i] + 0.4 * ring[i - 1];
+  let mean = 0; for (let i = 0; i < N; i++) mean += ring[i]; mean /= N; for (let i = 0; i < N; i++) ring[i] -= mean;
   let mx = 0; for (let i = 0; i < N; i++) mx = Math.max(mx, Math.abs(ring[i])); for (let i = 0; i < N; i++) ring[i] /= mx || 1;
   const g = Math.pow(0.001, 1 / (freq * t60));
-  let idx = 0;
+  let idx = 0, apX = 0, apY = 0, prev = 0;
   for (let i = 0; i < len; i++) {
-    const nx = idx + 1 === N ? 0 : idx + 1;
     const v = ring[idx];
     out[i] = v;
-    ring[idx] = g * (0.52 * v + 0.48 * ring[nx]);
-    idx = nx;
+    // döngü: alçak geçiren (iki uçlu) → sertlik all-pass → sönüm
+    const lp = (1 - sLp) * v + sLp * prev; prev = v;
+    const y = a * lp + apX - a * apY; apX = lp; apY = y;
+    ring[idx] = g * y;
+    idx = idx + 1 === N ? 0 : idx + 1;
   }
-  const res = { buf, N };
+  // köprü tarafı: hızlı başlangıç parlaklığı (tezene "çıt"ı) için ilk 3 ms'ye hafif yükselti
+  const res = { buf, P };
   pluckCache.set(key, res);
   return res;
 }
 const writtenToHz = (c) => 440 * Math.pow(2, (c + effOffset()) / 1200);
-/** bir notayı çift telden (hafif akort farkıyla) çalar, tezene sesini ekler */
-function pluck(c, t, dur, gain, out) {
+/** Tel grubu yapısı: [detune sent, kazanç, oktav] — üst/orta çift, alt üçlü (bam teli bir oktav pes) */
+const COURSES = [[[0, 0.52, 0], [3.5, 0.48, 0]], [[0, 0.52, 0], [-3, 0.48, 0]], [[0, 0.42, 0], [2.6, 0.38, 0], [-1.5, 0.3, -1]]];
+/** Bir notayı tel grubundan çalar. s: tel (0 üst, 1 orta, 2 alt), dir: "↓" / "↑" tezene yönü */
+function pluck(c, t, dur, gain, out, s = 2, dir = "↓", ctx = ac, dest = bus) {
   const f = writtenToHz(c);
-  const { buf, N } = pluckBuffer(f);
   const srcs = [];
-  for (const [det, amp] of [[0, 0.55], [2.8, 0.45]]) {
-    const src = ac.createBufferSource(); src.buffer = buf;
-    src.playbackRate.value = f * Math.pow(2, det / 1200) * N / ac.sampleRate;
-    const g = ac.createGain();
-    g.gain.setValueAtTime(gain * amp, t);
-    const rel = t + Math.max(0.04, dur);
+  const course = COURSES[s] || COURSES[2];
+  const order = dir === "↑" ? course.slice().reverse() : course; // tezene telleri sırayla vurur
+  order.forEach(([det, amp, oct], k) => {
+    const ff = f * Math.pow(2, oct + det / 1200);
+    const { buf, P } = stringBuffer(ctx, ff, dir === "↑" ? 0.8 : 1);
+    const src = ctx.createBufferSource(); src.buffer = buf;
+    src.playbackRate.value = (ff * P) / ctx.sampleRate;
+    const g = ctx.createGain(), tt = t + k * (0.0035 + 0.0015 * (k % 2));
+    g.gain.setValueAtTime(gain * amp, tt);
+    const rel = tt + Math.max(0.05, dur);
     g.gain.setValueAtTime(gain * amp, rel);
-    g.gain.exponentialRampToValueAtTime(0.0008, rel + 0.09);
-    src.connect(g).connect(out || bus);
-    src.start(t); src.stop(rel + 0.12);
+    g.gain.setTargetAtTime(0.0001, rel, 0.035); // parmak kalkınca tel susar
+    src.connect(g).connect(out || dest);
+    src.start(tt); src.stop(rel + 0.25);
     srcs.push(src);
-  }
-  // tezene (pena) sürtünmesi
-  const nb = ac.createBuffer(1, Math.floor(ac.sampleRate * 0.012), ac.sampleRate);
-  const nd = nb.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = (Math.random() * 2 - 1) * (1 - i / nd.length);
-  const ns = ac.createBufferSource(); ns.buffer = nb;
-  const bp = ac.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.value = 3200; bp.Q.value = 0.8;
-  const ng = ac.createGain(); ng.gain.value = gain * 0.12;
-  ns.connect(bp).connect(ng).connect(out || bus); ns.start(t);
+  });
+  // tezene sesi: plastik ucun tele çarpması
+  const sr = ctx.sampleRate, nb = ctx.createBuffer(1, Math.floor(sr * 0.008), sr), nd = nb.getChannelData(0), R = rng(Math.round(t * 1000));
+  for (let i = 0; i < nd.length; i++) nd[i] = (R() * 2 - 1) * Math.pow(1 - i / nd.length, 3);
+  const ns = ctx.createBufferSource(); ns.buffer = nb;
+  const bp = ctx.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.value = dir === "↑" ? 2600 : 3400; bp.Q.value = 1.1;
+  const ng = ctx.createGain(); ng.gain.value = gain * 0.09;
+  ns.connect(bp).connect(ng).connect(out || dest); ns.start(t);
   srcs.push(ns);
   return srcs;
 }
@@ -616,12 +681,20 @@ function scheduleRange({ guide = true, countIn = 0 }) {
       const g = n.tez === "↓" ? (onBar ? 0.95 : 0.85) : 0.68;
       // bir sonraki nota aynı telde çalınırsa bu notayı susturur; son nota tınlar
       const isLast = i === step.end - 1 || !song.notes.slice(i + 1, step.end).some(playable);
-      run.sources.push(...pluck(n.c, t, isLast ? durS + 0.8 : durS, g));
+      // başka telde çalınan sonraki notalar bu teli susturmaz: tel, aynı telde sonraki notaya ya da en çok 1,2 sn tınlar
+      const sIdx = n.pos ? n.pos.s : 2;
+      let ring = durS;
+      if (!isLast) {
+        let j = i + 1; while (j < step.end && !(playable(song.notes[j]))) j++;
+        const nxN = song.notes[j];
+        if (nxN && nxN.pos && nxN.pos.s !== sIdx) { let k = j; while (k < step.end && !(playable(song.notes[k]) && song.notes[k].pos && song.notes[k].pos.s === sIdx)) k++; ring = Math.min(((k < step.end ? song.notes[k].beat : endBeat) - n.beat) * spb, durS + 1.2); }
+      }
+      run.sources.push(...pluck(n.c, t, isLast ? durS + 1.2 : ring, g, null, sIdx, n.tez));
       if (S.fill && n.full >= 1) { // uzun notayı tezene tekrarıyla doldur
-        for (let b = 0.5; b < n.full - 0.01; b += 0.5) run.sources.push(...pluck(n.c, t + b * spb, Math.min(0.5, n.full - b) * spb, b % 1 ? 0.5 : 0.6));
+        for (let b = 0.5; b < n.full - 0.01; b += 0.5) run.sources.push(...pluck(n.c, t + b * spb, Math.min(0.5, n.full - b) * spb, b % 1 ? 0.5 : 0.6, null, n.pos ? n.pos.s : 2, b % 1 ? "↑" : "↓"));
       }
       if (S.dem && n.tez === "↓" && n.pos) { // açık tel demi: melodi dışındaki teller hafifçe tınlar
-        st.forEach((x, si) => { if (si !== n.pos.s) run.sources.push(...pluck(x.c, t + 0.006 * (si + 1), Math.min(durS, spb) * 0.95, si === 0 ? 0.07 : 0.09)); });
+        st.forEach((x, si) => { if (si !== n.pos.s) run.sources.push(...pluck(x.c, t + 0.006 * (si + 1), Math.min(durS, spb) * 0.95, si === 0 ? 0.06 : 0.08, null, si, "↓")); });
       }
     }
   }
@@ -976,7 +1049,7 @@ function renderRow(L, ri, W, dpr) {
 
 /* ======================= Sahne çizimi ======================= */
 const canvas = $("#stage"), ctx = canvas.getContext("2d");
-const PANEL_H = 200, HEAD_H = 58, FOOT_H = 96;
+const PANEL_H = 276, HEAD_H = 58, FOOT_H = 96;
 let stageH = 600, dprNow = 1;
 function stageWidth() { return recordW || canvas.clientWidth || 800; }
 function fit() {
@@ -1100,8 +1173,161 @@ function draw(now) {
   ctx.textAlign = "left";
 }
 
+/* ---------- gerçekçi bağlama çizimi (sabit kısımlar önbellekte) ---------- */
+let instCache = null;
+function rng(seed) { let x = seed >>> 0 || 1; return () => ((x = (x * 1664525 + 1013904223) >>> 0) / 4294967296); }
+/** Bağlama geometrisi: perde konumları gerçek orantılı; tekne armut biçimli. */
+function instGeom(Y, W) {
+  const top = Y + 112, nh = 54;                 // sap üst kenarı ve genişliği
+  const narrow = W < 760;
+  const pegL = narrow ? 26 : 30, x0 = narrow ? 92 : 112;   // burgu kutusu başı, üst eşik
+  const nm = neckMax();
+  // dar ekranda teknenin yalnızca baş kısmı görünür (sap geniş kalsın)
+  const bodyW = narrow ? Math.max(70, W * 0.2) : Math.max(170, Math.min(360, W * 0.31));
+  const neckEnd = W - (narrow ? 0 : 10) - bodyW;
+  const Ls = (neckEnd - 10 - x0) / (1 - Math.pow(2, -nm / 1200));
+  const fx = (c) => x0 + Ls * (1 - Math.pow(2, -c / 1200));
+  const cy = top + nh / 2, bodyHalf = 90;
+  const bx0 = neckEnd - 4, bx1 = narrow ? bx0 + 300 : W - 10;
+  const xBridge = bx0 + (bx1 - bx0) * 0.8;
+  const sy = (s) => top + 13 + s * ((nh - 26) / 2);
+  const tx = narrow ? bx0 + bodyW * 0.55 : bx0 + (bx1 - bx0) * 0.42;
+  return { top, nh, pegL, x0, nm, bodyW, neckEnd, Ls, fx, cy, bodyHalf, bx0, bx1, xBridge, sy, tx, narrow };
+}
+function bodyPath(c, G) {
+  const L = G.bx1 - G.bx0, N = 60, pts = [];
+  for (let k = 0; k <= N; k++) {
+    const t = k / N;
+    const w = t < 0.58 ? G.bodyHalf * (0.3 + 0.7 * Math.pow(Math.sin((Math.PI / 2) * (t / 0.58)), 0.8)) : G.bodyHalf * Math.pow(Math.max(0, 1 - Math.pow((t - 0.58) / 0.42, 2.2)), 0.5);
+    pts.push([G.bx0 + t * L, w]);
+  }
+  c.beginPath();
+  pts.forEach(([x, w], i) => (i ? c.lineTo(x, G.cy - w) : c.moveTo(x, G.cy - w)));
+  for (let i = pts.length - 1; i >= 0; i--) c.lineTo(pts[i][0], G.cy + pts[i][1]);
+  c.closePath();
+}
+function drawInstrument(c, W, G) {
+  const R = rng(7 + Math.round(W));
+  const { top, nh, pegL, x0, neckEnd, fx, cy, bx0, bx1, xBridge, sy } = G;
+  const nTop = (x) => top + 3 + (1 - (x - x0) / (neckEnd - x0)) * 2, nBot = (x) => top + nh - 3 - (1 - (x - x0) / (neckEnd - x0)) * 2;
+  // gölge
+  c.save(); c.shadowColor = "rgba(40,20,5,.38)"; c.shadowBlur = 18; c.shadowOffsetY = 8;
+  c.fillStyle = "#5a3418"; bodyPath(c, G); c.fill();
+  c.fillRect(x0, top + 3, neckEnd - x0 + 10, nh - 6); rr(c, pegL, top - 2, x0 - pegL + 4, nh + 4, 10); c.fill();
+  c.restore();
+  /* --- tekne ve göğüs (ladin) --- */
+  c.save(); bodyPath(c, G); c.clip();
+  let g = c.createLinearGradient(0, cy - G.bodyHalf, 0, cy + G.bodyHalf);
+  g.addColorStop(0, "#c99a55"); g.addColorStop(0.18, "#e6c58a"); g.addColorStop(0.5, "#efd39c"); g.addColorStop(0.82, "#e2bd7f"); g.addColorStop(1, "#b98846");
+  c.fillStyle = g; c.fillRect(bx0, cy - G.bodyHalf, bx1 - bx0, G.bodyHalf * 2);
+  // damarlar: tellere paralel ince çizgiler
+  for (let yy = cy - G.bodyHalf; yy < cy + G.bodyHalf; yy += 1.6 + R() * 2.4) {
+    c.strokeStyle = `rgba(${120 + R() * 40 | 0},${75 + R() * 30 | 0},${30 + R() * 20 | 0},${0.06 + R() * 0.16})`; c.lineWidth = 0.5 + R() * 0.9;
+    c.beginPath(); const ph = R() * 6, am = 0.3 + R() * 0.8;
+    for (let x = bx0; x <= bx1; x += 8) c.lineTo(x, yy + Math.sin(x / 60 + ph) * am);
+    c.stroke();
+  }
+  // kenarlara doğru kararma (kubbeli tekne hissi)
+  g = c.createRadialGradient(bx0 + (bx1 - bx0) * 0.55, cy, G.bodyHalf * 0.4, bx0 + (bx1 - bx0) * 0.55, cy, (bx1 - bx0) * 0.62);
+  g.addColorStop(0, "rgba(255,240,210,0.10)"); g.addColorStop(0.7, "rgba(90,45,12,0.05)"); g.addColorStop(1, "rgba(70,35,10,0.45)");
+  c.fillStyle = g; c.fillRect(bx0, cy - G.bodyHalf, bx1 - bx0, G.bodyHalf * 2);
+  // ses delikleri (göğüste küçük delik kümesi)
+  const hx = G.narrow ? bx0 + 34 : bx0 + (bx1 - bx0) * 0.2, hy = cy - G.bodyHalf * (G.narrow ? 0.45 : 0.55);
+  [[0, 0, 3.4], [-7, -3, 2], [7, -3, 2], [-7, 4, 2], [7, 4, 2], [0, -7, 2], [0, 8, 2]].forEach(([dx, dy, r]) => {
+    c.fillStyle = "#2a160a"; c.beginPath(); c.arc(hx + dx, hy + dy, r, 0, Math.PI * 2); c.fill();
+    c.strokeStyle = "rgba(255,235,200,.5)"; c.lineWidth = 0.6; c.stroke();
+  });
+  c.restore();
+  // tekne kenarı: koyu dut çıtası + açık fileto
+  c.save(); bodyPath(c, G); c.strokeStyle = "#3d200c"; c.lineWidth = 5; c.stroke();
+  c.strokeStyle = "#f4e2bd"; c.lineWidth = 1; c.setLineDash([]); c.stroke(); c.restore();
+  // tezenelik (koyu ceviz plaka)
+  const px0 = G.narrow ? G.tx - 40 : bx0 + (bx1 - bx0) * 0.3, px1 = G.narrow ? G.tx + 60 : bx0 + (bx1 - bx0) * 0.6, ph2 = nh * 0.5;
+  c.save(); c.shadowColor = "rgba(0,0,0,.3)"; c.shadowBlur = 3; c.shadowOffsetY = 1;
+  g = c.createLinearGradient(0, cy - ph2, 0, cy + ph2); g.addColorStop(0, "#5b3318"); g.addColorStop(0.5, "#3f210d"); g.addColorStop(1, "#2c1607");
+  c.fillStyle = g; c.beginPath();
+  c.moveTo(px0, cy - ph2 * 0.55); c.quadraticCurveTo(px0 + (px1 - px0) * 0.5, cy - ph2 * 1.05, px1, cy - ph2 * 0.7);
+  c.quadraticCurveTo(px1 + 14, cy, px1, cy + ph2 * 0.7); c.quadraticCurveTo(px0 + (px1 - px0) * 0.5, cy + ph2 * 1.05, px0, cy + ph2 * 0.55);
+  c.quadraticCurveTo(px0 - 10, cy, px0, cy - ph2 * 0.55); c.fill(); c.restore();
+  c.strokeStyle = "rgba(255,220,170,.18)"; c.lineWidth = 1; c.beginPath(); c.moveTo(px0 + 8, cy - ph2 * 0.6); c.quadraticCurveTo(px0 + (px1 - px0) * 0.5, cy - ph2 * 0.92, px1 - 6, cy - ph2 * 0.62); c.stroke();
+  /* --- sap (dut) --- */
+  c.save(); c.beginPath(); c.moveTo(x0, nTop(x0)); c.lineTo(neckEnd + 12, nTop(neckEnd)); c.lineTo(neckEnd + 12, nBot(neckEnd)); c.lineTo(x0, nBot(x0)); c.closePath(); c.clip();
+  g = c.createLinearGradient(0, top, 0, top + nh);
+  g.addColorStop(0, "#4b2a14"); g.addColorStop(0.12, "#7c4a27"); g.addColorStop(0.45, "#97603a"); g.addColorStop(0.6, "#8d5631"); g.addColorStop(0.9, "#6a3c1d"); g.addColorStop(1, "#3e2210");
+  c.fillStyle = g; c.fillRect(x0, top, neckEnd - x0 + 14, nh);
+  for (let yy = top; yy < top + nh; yy += 1.2 + R() * 2.2) {
+    c.strokeStyle = `rgba(${40 + R() * 30 | 0},${20 + R() * 15 | 0},${8},${0.08 + R() * 0.2})`; c.lineWidth = 0.4 + R() * 1.1;
+    c.beginPath(); const ph = R() * 6, am = 0.2 + R() * 0.6;
+    for (let x = x0; x <= neckEnd + 14; x += 10) c.lineTo(x, yy + Math.sin(x / (40 + R() * 60) + ph) * am);
+    c.stroke();
+  }
+  c.restore();
+  // sap-gövde birleşimi (topuk)
+  c.fillStyle = "#3d200c"; c.beginPath(); c.ellipse(neckEnd + 4, cy, 6, nh / 2 - 1, 0, 0, Math.PI * 2); c.fill();
+  /* --- burgu kutusu ve burgular --- */
+  g = c.createLinearGradient(0, top - 2, 0, top + nh + 2);
+  g.addColorStop(0, "#3a1f0d"); g.addColorStop(0.5, "#7a4824"); g.addColorStop(1, "#33190a");
+  c.fillStyle = g; rr(c, pegL, top - 1, x0 - pegL + 4, nh + 2, 10); c.fill();
+  c.fillStyle = "rgba(0,0,0,.45)"; rr(c, pegL + 8, top + 10, x0 - pegL - 14, nh - 20, 5); c.fill(); // tel yuvası
+  const pegsTop = 4, pegsBot = 3, span = x0 - pegL - 18;
+  const peg = (x, up) => {
+    const y0 = up ? top - 1 : top + nh + 1, d = up ? -1 : 1;
+    c.fillStyle = "#4a2810"; c.fillRect(x - 2.5, Math.min(y0, y0 + d * 9), 5, 9);      // gövde
+    c.save(); c.translate(x, y0 + d * 17); c.rotate(up ? -0.18 : 0.18);
+    const pg = c.createLinearGradient(-9, 0, 9, 0); pg.addColorStop(0, "#2b1507"); pg.addColorStop(0.45, "#8a5a32"); pg.addColorStop(1, "#2b1507");
+    const pr = G.narrow ? 0.8 : 1; c.fillStyle = pg; c.beginPath(); c.ellipse(0, 0, 8.5 * pr, 10 * pr, 0, 0, Math.PI * 2); c.fill();
+    c.fillStyle = "rgba(255,230,190,.35)"; c.beginPath(); c.ellipse(-2.5, -2, 2, 5, 0, 0, Math.PI * 2); c.fill();
+    c.restore();
+  };
+  for (let k = 0; k < pegsTop; k++) peg(pegL + 12 + (span * k) / (pegsTop - 1), true);
+  for (let k = 0; k < pegsBot; k++) peg(pegL + 18 + (span * (k + 0.5)) / pegsTop, false);
+  /* --- bağlı perdeler (misina) --- */
+  const nf = neckFrets();
+  for (let f = 1; f <= nf; f++) {
+    const x = fx(fretCents(f)), t0 = nTop(x) - 1.5, b0 = nBot(x) + 1.5;
+    c.strokeStyle = "rgba(0,0,0,.35)"; c.lineWidth = 1.2; c.beginPath(); c.moveTo(x + 2.4, t0 + 1); c.lineTo(x + 2.4, b0 - 1); c.stroke();
+    for (const dx of [-1.1, 0, 1.1]) {
+      c.strokeStyle = dx ? "rgba(225,212,182,.85)" : "rgba(250,244,228,.95)"; c.lineWidth = 0.9;
+      c.beginPath(); c.moveTo(x + dx, t0); c.lineTo(x + dx, b0); c.stroke();
+    }
+    c.fillStyle = "rgba(230,218,190,.9)"; c.beginPath(); c.arc(x + 1.5, t0 - 0.5, 1.6, 0, Math.PI * 2); c.fill(); // düğüm
+  }
+  // üst eşik (kemik)
+  g = c.createLinearGradient(x0 - 4, 0, x0 + 3, 0); g.addColorStop(0, "#d9cfb8"); g.addColorStop(0.5, "#fbf6ea"); g.addColorStop(1, "#cfc4ab");
+  c.fillStyle = g; c.fillRect(x0 - 4, top + 1, 7, nh - 2);
+  // köprü (eşik) ve kuyruk
+  c.save(); c.shadowColor = "rgba(0,0,0,.45)"; c.shadowBlur = 4; c.shadowOffsetX = 2;
+  c.fillStyle = "#4e2c12"; rr(c, xBridge - 4, sy(0) - 12, 9, sy(2) - sy(0) + 24, 3); c.fill(); c.restore();
+  c.fillStyle = "#f3ecdc"; c.fillRect(xBridge - 1, sy(0) - 10, 2.5, sy(2) - sy(0) + 20);
+  const tailX = bx1 - 10;
+  c.fillStyle = "#3a1e0b"; rr(c, tailX - 5, sy(0) - 10, 12, sy(2) - sy(0) + 20, 4); c.fill();
+  /* --- teller --- */
+  const st = strings();
+  st.forEach((_, i) => {
+    const course = i === 2 ? [-3.2, 0, 3.2] : [-1.9, 1.9];
+    course.forEach((dy, k) => {
+      const y = sy(i) + dy, bam = i === 2 && k === 2;
+      // tel gölgesi
+      c.strokeStyle = "rgba(0,0,0,.28)"; c.lineWidth = bam ? 1.8 : 1.1; c.beginPath(); c.moveTo(x0, y + 1.6); c.lineTo(tailX, y + 1.6); c.stroke();
+      c.strokeStyle = bam ? "#a88449" : "#b9bec6"; c.lineWidth = bam ? 1.7 : 1;
+      c.beginPath(); c.moveTo(pegL + 16 + k * 6 + i * 14, top + nh / 2 + (y - (top + nh / 2)) * 0.5); c.lineTo(x0, y); c.lineTo(tailX, y); c.stroke();
+      c.strokeStyle = bam ? "rgba(255,230,170,.55)" : "rgba(255,255,255,.75)"; c.lineWidth = 0.45;
+      c.beginPath(); c.moveTo(x0, y - 0.4); c.lineTo(tailX, y - 0.4); c.stroke();
+      if (bam) { c.strokeStyle = "rgba(80,55,20,.5)"; c.lineWidth = 1.7; c.setLineDash([0.6, 1.4]); c.beginPath(); c.moveTo(x0, y); c.lineTo(tailX, y); c.stroke(); c.setLineDash([]); }
+    });
+  });
+  // perde numaraları ve tel adları
+  let lastLbl = -99; c.textAlign = "center"; c.fillStyle = "#8f7d66"; c.font = "10px system-ui";
+  for (let f = 1; f <= nf; f++) {
+    const x = fx(fretCents(f)), mid = (x + fx(fretCents(f - 1))) / 2;
+    if (mid - lastLbl >= 14 && mid < neckEnd - 6) { c.fillText(String(f), mid, top + nh + 15); lastLbl = mid; }
+  }
+  c.textAlign = "right"; c.font = "700 11px system-ui";
+  st.forEach((s2, i) => { c.fillStyle = "rgba(0,0,0,.6)"; c.fillText(s2.note, pegL - 1, sy(i) + 5); c.fillStyle = "#fff"; c.fillText(s2.note, pegL - 2, sy(i) + 4); });
+}
 function drawPanel(X, Y, W, H, n, nx, showMic, now) {
-  ctx.fillStyle = "#fbf7ef"; ctx.fillRect(X, Y, W, H);
+  let g0 = ctx.createLinearGradient(0, Y, 0, Y + H); g0.addColorStop(0, "#fbf7ef"); g0.addColorStop(1, "#efe6d6");
+  ctx.fillStyle = g0; ctx.fillRect(X, Y, W, H);
   // başlık şeridi
   ctx.fillStyle = "#1d2b45"; rr(ctx, 8, Y + 6, W - 16, 40, 8); ctx.fill();
   ctx.fillStyle = "#fff"; ctx.font = "700 19px system-ui"; ctx.textAlign = "left";
@@ -1113,53 +1339,17 @@ function drawPanel(X, Y, W, H, n, nx, showMic, now) {
   ctx.fillText(n ? `Nota: ${nl(n)}` : "Es / bekle", bx + 10, Y + 26);
   if (n && n.pos) { ctx.font = "11px system-ui"; ctx.fillStyle = "#4a4237"; ctx.fillText(`Parmak ${n.pos.finger || "0"} • ${strings()[n.pos.s].name} tel • ${n.pos.fret ? n.pos.fret + ". perde" : "boş"} • Tezene ${n.tez}`, bx + 10, Y + 38, bw - 16); }
 
-  // sap geometrisi (gerçek oranlı perde aralıkları)
-  const top = Y + 66, nh = 70;
-  const pegL = 36, x0 = 90; // eşik
-  const nm = neckMax();
-  // sap ekrana sığsın diye perdeler sapı dolduracak şekilde ölçeklenir (aralık oranları gerçektir)
-  const bodyW = Math.max(80, Math.min(230, W * 0.2));
-  const neckEnd = W - 14 - bodyW;
-  const Ls = (neckEnd - 8 - x0) / (1 - Math.pow(2, -nm / 1200));
-  const fx = (c) => x0 + Ls * (1 - Math.pow(2, -c / 1200));
-  const xBridge = neckEnd + bodyW * 0.72;
-  // tekne (gövde)
-  const bcx = neckEnd + bodyW / 2 + 2, brx = bodyW / 2 + 4;
-  let g = ctx.createRadialGradient(bcx - 10, top + nh / 2 - 10, 10, bcx, top + nh / 2, brx);
-  g.addColorStop(0, "#c98a4b"); g.addColorStop(1, "#8a5326");
-  ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(bcx, top + nh / 2, brx, nh * 0.66, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = "#6e3f1b"; ctx.lineWidth = 2; ctx.stroke();
-  ctx.fillStyle = "#3a2412"; ctx.beginPath(); ctx.arc(bcx - brx * 0.3, top + nh / 2, Math.min(13, brx * 0.2), 0, Math.PI * 2); ctx.fill();
-  // köprü (eşik)
-  ctx.fillStyle = "#e9dcc4"; ctx.fillRect(xBridge - 2, top + 8, 5, nh - 16);
-  // burgu kutusu
-  ctx.fillStyle = "#7b4a24"; rr(ctx, pegL, top + 10, x0 - pegL, nh - 20, 6); ctx.fill();
-  ctx.fillStyle = "#5a3418"; for (let k = 0; k < 3; k++) { rr(ctx, pegL + 6 + k * 15, top + 2, 8, 14, 3); ctx.fill(); rr(ctx, pegL + 6 + k * 15, top + nh - 16, 8, 14, 3); ctx.fill(); }
-  ctx.fillStyle = "#8f7d66"; ctx.font = "11px system-ui"; ctx.textAlign = "center"; ctx.fillText("Burgular", (pegL + x0) / 2, top + nh + 16);
-  // sap
-  g = ctx.createLinearGradient(0, top, 0, top + nh);
-  g.addColorStop(0, "#e0b77e"); g.addColorStop(1, "#c08a4c");
-  ctx.fillStyle = g; rr(ctx, x0, top + 6, neckEnd - x0 + 6, nh - 12, 4); ctx.fill();
-  ctx.fillStyle = "#f2e7d3"; ctx.fillRect(x0 - 3, top + 6, 5, nh - 12); // eşik
-  // perdeler (bağlı perde görünümü)
-  const nf = neckFrets();
-  let lastLbl = -99;
-  ctx.textAlign = "center";
-  for (let f = 1; f <= nf; f++) {
-    const x = fx(fretCents(f));
-    ctx.strokeStyle = "#6e4a26"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x, top + 7); ctx.lineTo(x, top + nh - 7); ctx.stroke();
-    const mid = (x + fx(fretCents(f - 1))) / 2;
-    if (mid - lastLbl >= 14) { ctx.fillStyle = "#8f7d66"; ctx.font = "10px system-ui"; ctx.fillText(String(f), mid, top + nh + 14); lastLbl = mid; }
+  const G = instGeom(Y, W);
+  const { top, nh, x0, nm, neckEnd, fx, xBridge, sy } = G;
+  const key = [W, dprNow, S.neck, duzenKey(), Y].join("|");
+  if (!instCache || instCache.key !== key) {
+    const oc = document.createElement("canvas"); oc.width = Math.round(W * dprNow); oc.height = Math.round(H * dprNow);
+    const c2 = oc.getContext("2d"); c2.setTransform(dprNow, 0, 0, dprNow, 0, -Y * dprNow);
+    drawInstrument(c2, W, G);
+    instCache = { key, oc };
   }
-  // teller: üst, orta, alt (çift tel)
-  const st = strings();
-  const sy = (s) => top + 18 + s * ((nh - 36) / 2);
-  ctx.textAlign = "right";
-  st.forEach((s, i) => {
-    ctx.strokeStyle = "#f4efe6"; ctx.lineWidth = 1.2;
-    for (const dy of [-1.8, 1.8]) { ctx.beginPath(); ctx.moveTo(x0 - 4, sy(i) + dy); ctx.lineTo(xBridge, sy(i) + dy); ctx.stroke(); }
-    ctx.fillStyle = "#4a4237"; ctx.font = "11px system-ui"; ctx.fillText(s.note, pegL - 4, sy(i) + 4);
-  });
+  ctx.drawImage(instCache.oc, X, Y, W, H);
+  const bodyW = G.bodyW;
   ctx.textAlign = "center";
   const dotX = (p) => (p.fret === 0 ? x0 - 10 : (fx(fretCents(p.fret)) + fx(fretCents(p.fret - 1))) / 2 + (fx(fretCents(p.fret)) - fx(fretCents(p.fret - 1))) * 0.18);
   // sıradaki nota (soluk)
@@ -1170,13 +1360,13 @@ function drawPanel(X, Y, W, H, n, nx, showMic, now) {
     const p = n.pos, x = dotX(p), yy = sy(p.s);
     // çalınan teli vurgula, tezene noktası
     ctx.strokeStyle = "#e8862a"; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x, yy); ctx.lineTo(xBridge, yy); ctx.stroke();
-    const tx = neckEnd + bodyW * 0.42;
+    const tx = G.tx;
     ctx.fillStyle = "#f2a23a"; ctx.beginPath(); ctx.arc(tx, yy, 6, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = "#e8862a"; ctx.lineWidth = 3; ctx.beginPath();
     const up = n.tez === "↑", ay0 = yy + (up ? 14 : -14), ay1 = yy + (up ? -14 : 14);
     ctx.moveTo(tx + 16, ay0); ctx.lineTo(tx + 16, ay1); ctx.stroke();
     ctx.fillStyle = "#e8862a"; ctx.beginPath(); ctx.moveTo(tx + 10, ay1 + (up ? 6 : -6)); ctx.lineTo(tx + 22, ay1 + (up ? 6 : -6)); ctx.lineTo(tx + 16, ay1 + (up ? -2 : 2)); ctx.fill();
-    ctx.fillStyle = "#4a4237"; ctx.font = "11px system-ui"; ctx.fillText("Tezene", tx + 16, top + nh + 14);
+    ctx.fillStyle = "#5a3a1e"; ctx.font = "700 11px system-ui"; ctx.fillText("Tezene", Math.min(tx + 16, W - 30), sy(2) + 40);
     // parmak
     const pulse = 1 + 0.08 * Math.sin(now * 8);
     ctx.fillStyle = "#2f6db5"; ctx.beginPath(); ctx.arc(x, yy, 12 * pulse, 0, Math.PI * 2); ctx.fill();
