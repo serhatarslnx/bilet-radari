@@ -1,9 +1,25 @@
 {
   "currency": "TRY",
-  "flight_provider": "google",
+  "flight_provider": "serpapi",
   "serpapi_fallback": true,
-  "train_providers": ["regiojet", "db", "tcdd"],
+  "train_providers": [
+    "regiojet",
+    "db",
+    "tcdd"
+  ],
   "max_requests_per_run": 400,
   "top_n": 5,
-  "notify": {"on_first_result": true, "drop_percent": 5, "on_new_low": true, "daily_summary": false}
+  "notify": {
+    "on_first_result": true,
+    "drop_percent": 5,
+    "on_new_low": true,
+    "daily_summary": false
+  },
+  "hotels": {
+    "enabled": true,
+    "max_eur": 150,
+    "max_eur_ext": 200,
+    "min_score": 80,
+    "count": 20
+  }
 }
