@@ -16,7 +16,7 @@ jobs:
       - run: python -m scripts.tani
       - name: Çıktıyı geçici dala koy
         run: |
-          cd tani_out && (gzip -9 *.html 2>/dev/null || true) && cd ..
+          mkdir -p tani_out && touch tani_out/bos && cd tani_out && (gzip -9 *.html 2>/dev/null || true) && cd ..
           git config user.name radar-bot && git config user.email radar-bot@users.noreply.github.com
           git checkout --orphan tani-out
           git rm -rq --cached .
