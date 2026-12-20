@@ -6,6 +6,7 @@ nazik kullanım için her şehir çifti bir çalışmada bir kez sorgulanır.
 """
 from __future__ import annotations
 
+import re
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -17,6 +18,15 @@ from .regiojet import norm
 BASE = "https://api.transitous.org/api/v1"
 HEADERS = {"User-Agent": "bilet-radari (kisisel kullanim, github.com/serhatarslnx/bilet-radari)"}
 RAIL_MODES = {"HIGHSPEED_RAIL", "LONG_DISTANCE", "NIGHT_RAIL", "REGIONAL_RAIL", "REGIONAL_FAST_RAIL", "RAIL"}
+
+
+def train_name(raw: str) -> str:
+    """Farklı veri kaynaklarındaki adları birleştirir: "railjet 174" / "rj 174" → "RJ 174"."""
+    n = " ".join((raw or "Tren").split())
+    n = re.sub(r"(?i)^railjet\s*xpress\b", "RJX", n)
+    n = re.sub(r"(?i)^railjet\b", "RJ", n)
+    m = re.match(r"^([A-Za-z]{1,4})(\s*\d.*)$", n)
+    return (m.group(1).upper() + " " + m.group(2).strip()) if m else n
 
 
 class TransitousSchedule:
@@ -83,7 +93,7 @@ class TransitousSchedule:
                         continue
                     if dep.date().isoformat() != day:
                         continue
-                    name = " ".join((lg.get("routeShortName") or lg.get("displayName") or "Tren").split())
+                    name = train_name(lg.get("routeShortName") or lg.get("displayName") or "")
                     k = norm(name).replace(" ", "")
                     if k in found:  # aynı tren farklı veri kaynaklarında tekrar edebiliyor
                         continue

@@ -332,3 +332,9 @@ def test_regiojet_retries_once(monkeypatch):
 
     monkeypatch.setattr(p.session, "get", get)
     assert p._get("u") == {"routes": []} and n["c"] == 2
+
+
+def test_train_name():
+    from radar.providers.transitous import train_name
+    assert [train_name(x) for x in ["railjet 174", "rj  276", "EC 130", "railjet xpress 1160", "gyorsvonat 842", ""]] == \
+        ["RJ 174", "RJ 276", "EC 130", "RJX 1160", "gyorsvonat 842", "Tren"]
