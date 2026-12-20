@@ -58,8 +58,10 @@ class TransitousSchedule:
             want = norm(city)
             st = [x for x in items if x.get("type") == "STOP"
                   and set(x.get("modes") or []) & {"LONG_DISTANCE", "HIGHSPEED_RAIL"}]
-            st.sort(key=lambda x: not norm(x.get("name", "")).startswith(want))
-            self._stations[city] = st[:4]
+            # adı şehirle başlayan ve hızlı tren duran (ana) istasyonlar önce
+            st.sort(key=lambda x: (not norm(x.get("name", "")).startswith(want),
+                                   "HIGHSPEED_RAIL" not in (x.get("modes") or [])))
+            self._stations[city] = st[:3]
         return self._stations[city]
 
     def direct_trains(self, a: str, b: str, day: str, limit: int = 8) -> list[dict]:
@@ -75,8 +77,12 @@ class TransitousSchedule:
         froms, tos = self.stations(a), self.stations(b)
         found: dict[str, dict] = {}
         t0 = datetime.combine(date.fromisoformat(day), datetime.min.time(), timezone.utc) + timedelta(hours=3)
+        calls = 0
         for s in froms:
-            for d in tos[:2]:
+            for d in tos:
+                if calls >= 9 or len(found) >= limit:
+                    break
+                calls += 1
                 data = self._get("plan", {"fromPlace": s["id"], "toPlace": d["id"], "time": t0.strftime("%Y-%m-%dT%H:%M:%SZ"),
                                           "numItineraries": 10, "transitModes": "RAIL"})
                 for it in data.get("itineraries") or []:
@@ -100,8 +106,6 @@ class TransitousSchedule:
                     found[k] = {"dep": dep.strftime("%H:%M"), "arr": arr.strftime("%H:%M"), "name": name,
                                 "from": (lg.get("from") or {}).get("name", ""), "to": (lg.get("to") or {}).get("name", ""),
                                 "day_offset": (arr.date() - dep.date()).days}
-            if len(found) >= limit:
-                break
         out = sorted(found.values(), key=lambda x: x["dep"])[:limit]
         self._cache[key] = out
         return out
