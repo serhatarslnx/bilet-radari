@@ -3,11 +3,11 @@ import asyncio
 import json
 
 from mcp import ClientSession
-from mcp.client.streamable_http import streamablehttp_client
+from mcp.client.streamable_http import streamable_http_client
 
 
 async def main():
-    async with streamablehttp_client("https://mcp.kiwi.com") as (r, w, _):
+    async with streamable_http_client("https://mcp.kiwi.com") as (r, w, *_):
         async with ClientSession(r, w) as s:
             await s.initialize()
             tools = await s.list_tools()
