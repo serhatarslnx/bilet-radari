@@ -1,45 +1,45 @@
-"""Geçici tanı: Budapeşte–Bratislava treni için kaynaklar."""
-import asyncio
+"""Geçici tanı: Budapeşte–Bratislava için FlixBus ve RegioJet (tüm araç tipleri) fiyatları."""
 import json
 
 import requests
 
-from radar.providers.kiwi import _call
-
 H = {"User-Agent": "bilet-radari (kisisel)"}
 
-# 1) Kiwi.com: tren/otobüs dönüyor mu?
-for a, b in [("BUD", "BTS"), ("Budapest", "Bratislava")]:
-    try:
-        d = asyncio.run(_call({"flyFrom": a, "flyTo": b, "departureDate": "07/03/2027", "currency": "EUR"}))
-        its = d.get("itineraries") or []
-        print(f">>> kiwi {a}-{b}: {len(its)} sonuç", [(i["price"], [s.get("carrierName") for s in i["outbound"]["segments"]]) for i in its[:4]])
-    except Exception as e:  # noqa: BLE001
-        print(f">>> kiwi {a}-{b}: HATA {e}")
 
-# 2) db.transport.rest (topluluk API'si, DB verisi)
-B = "https://v6.db.transport.rest"
-try:
-    ids = {}
-    for q in ["Budapest-Keleti", "Bratislava hl.st.", "Wien Hbf"]:
-        r = requests.get(f"{B}/locations", params={"query": q, "results": 1}, headers=H, timeout=30)
-        print(f">>> dbrest locations {q}: HTTP {r.status_code}", r.text[:150])
-        ids[q] = r.json()[0]["id"]
-    r = requests.get(f"{B}/journeys", params={"from": ids["Budapest-Keleti"], "to": ids["Bratislava hl.st."],
-                                              "departure": "2027-03-07T06:00+01:00", "results": 6, "tickets": "true"},
-                     headers=H, timeout=60)
-    print(f">>> dbrest journeys: HTTP {r.status_code}")
-    for j in (r.json().get("journeys") or [])[:6]:
-        legs = j["legs"]
-        print(">>>   ", legs[0].get("departure"), "→", legs[-1].get("arrival"), [l.get("line", {}).get("name") for l in legs],
-              "fiyat", j.get("price"), "bilet", len(j.get("tickets") or []))
-except Exception as e:  # noqa: BLE001
-    print(f">>> dbrest HATA {type(e).__name__} {e}")
-
-# 3) FlixBus (otobüs yedeği)
-try:
+def flix_city(q, cc):
     r = requests.get("https://global.api.flixbus.com/search/autocomplete/cities",
-                     params={"q": "Bratislava", "lang": "en", "country": "sk", "flixbus_cities_only": "false"}, headers=H, timeout=30)
-    print(f">>> flix autocomplete HTTP {r.status_code}", r.text[:200])
+                     params={"q": q, "lang": "en", "country": cc, "flixbus_cities_only": "false"}, headers=H, timeout=30)
+    return r.json()[0]["id"]
+
+
+try:
+    a, b = flix_city("Budapest", "hu"), flix_city("Bratislava", "sk")
+    r = requests.get("https://global.api.flixbus.com/search/service/v4/search",
+                     params={"from_city_id": a, "to_city_id": b, "departure_date": "07.03.2027",
+                             "products": json.dumps({"adult": 1}), "currency": "EUR", "locale": "en", "search_by": "cities",
+                             "include_after_midnight_rides": 1}, headers=H, timeout=30)
+    print(f">>> flix search HTTP {r.status_code}")
+    d = r.json()
+    for uid, t in list((d.get("trips") or [{}])[0].get("results", {}).items())[:8]:
+        print(">>>   ", t.get("departure", {}).get("date"), "→", t.get("arrival", {}).get("date"), t.get("status"),
+              "fiyat", t.get("price", {}).get("total"), "araç", [x.get("means_of_transport") for x in t.get("legs", [])])
 except Exception as e:  # noqa: BLE001
-    print(f">>> flix HATA {e}")
+    print(f">>> flix HATA {type(e).__name__} {e}")
+
+B = "https://brn-ybus-pubapi.sa.cz/restapi"
+RH = {**H, "X-Lang": "en", "X-Currency": "EUR"}
+try:
+    locs = requests.get(f"{B}/consts/locations", headers=RH, timeout=30).json()
+    ids = {}
+    for c in locs:
+        for city in c.get("cities", []):
+            if city["name"] in ("Budapest", "Bratislava"):
+                ids[city["name"]] = city["id"]
+    print(">>> rj ids", ids)
+    r = requests.get(f"{B}/routes/search/simple", headers=RH, timeout=30, params={
+        "tariffs": "REGULAR", "toLocationType": "CITY", "toLocationId": ids["Bratislava"],
+        "fromLocationType": "CITY", "fromLocationId": ids["Budapest"], "departureDate": "2027-03-07"})
+    for x in (r.json().get("routes") or [])[:10]:
+        print(">>>   rj", x.get("departureTime"), x.get("vehicleTypes"), x.get("priceFrom"), "bookable", x.get("bookable"), "free", x.get("freeSeatsCount"))
+except Exception as e:  # noqa: BLE001
+    print(f">>> rj HATA {type(e).__name__} {e}")
