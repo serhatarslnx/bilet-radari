@@ -10,7 +10,7 @@ Belirlediğin tarih aralığında en uygun gidiş ve dönüş günlerini bulan, 
 - **Bütün ay:** Yalnızca ay seçersen o ayın en uygun günlerini bulur.
 - **Çok duraklı rota:** Ankara → Viyana (3 gün) → Prag (4 gün) → Ankara gibi rotalar kurabilirsin. Her bacak için uçak, tren ya da ikisini seçebilirsin.
 - **Alternatif şehir:** Bir durağa birden çok şehir ekleyebilirsin (ör. dönüşte İstanbul *ya da* Ankara). Radar en ucuz kombinasyonu seçer.
-- **Valizli fiyat:** Google Flights'ın valiz filtresiyle, havayollarının bildirdiği valiz ücreti fiyata eklenmiş olarak arar.
+- **Valizli fiyat:** Kiwi.com'da 20 kg bagaj (ve istenirse kabin valizi) eklenmiş fiyatla arar; sonuçta valizin gerçekten dahil olduğu da kontrol edilir.
 - **Bildirim:** İlk sonuç çıkınca, fiyat ayarladığın oranda düşünce, yeni en düşük fiyat görülünce ya da hedef fiyatının altına inince Telegram, e-posta veya ntfy ile haber verir.
 - **Kontrol sıklığı:** Her seyahat için "günde bir" ya da "saatte bir" seçilebilir. Günlük seyahatler her sabah 06:00'dan sonra bir kez, saatlik seyahatler her saat taranır.
 - Kalkış ve dönüş varışı varsayılan olarak **Ankara** gelir.
@@ -68,7 +68,8 @@ Uygulamada bir seyahati kaydettiğinde tarama kendiliğinden başlar. Bir seyaha
 
 | Kaynak | Ne için | Not |
 |---|---|---|
-| Google Flights ([fast-flights](https://github.com/AWeirdDev/flights)) | Uçuşlar | Ücretsiz, anahtar istemez. Valiz ücreti Google'ın havayollarından aldığı **tahmini** ücrettir; ödeme ekranındaki ücretle birkaç yüz lira fark edebilir. Resmi olmayan bir yöntemdir; Google sayfa yapısını değiştirirse geçici olarak bozulabilir. |
+| Kiwi.com ([resmi MCP sunucusu](https://www.kiwi.com/ag/pages/mcp/)) | Uçuşlar (ana kaynak) | Ücretsiz, anahtar istemez. Wizz Air, Pegasus, AJet, THY dahil. Valizli fiyat verir. Kiwi.com sunucuyu yapay zekâ asistanları için açtı; aşırı sorgudan kaçınmak için aynı güzergahta 3 günlük pencereler tek istekle çekilir. Ayrı biletli aktarmalar kapalıdır. |
+| Google Flights ([fast-flights](https://github.com/AWeirdDev/flights)) | Uçuşlar (yedek) | Ücretsiz, anahtar istemez. Valiz ücreti Google'ın havayollarından aldığı **tahmini** ücrettir; ödeme ekranındaki ücretle birkaç yüz lira fark edebilir. Resmi olmayan bir yöntemdir; Google sayfa yapısını değiştirirse geçici olarak bozulabilir. |
 | SerpApi (isteğe bağlı) | Uçuşlar, yedek | `SERPAPI_KEY` gizli değişkeni eklenirse Google art arda 3 kez yanıt vermediğinde devreye girer. Ücretsiz planda ayda 250 sorgu vardır. 20 kg bagajı fiyata ekleyemez, bu yüzden sonuçlar "valiz hariç" diye işaretlenir. |
 | RegioJet | Orta Avrupa'da tren | Anahtar istemez, GitHub sunucularından çalışır. Çekya, Slovakya, Macaristan, Avusturya ve çevresindeki RegioJet trenlerini kapsar; başka şirketlerin trenleri görünmez. |
 | Deutsche Bahn (int.bahn.de) | Avrupa'da tren | Deneysel. DB, GitHub sunucularından gelen istekleri engelliyor; ev sunucusu gibi bir ev bağlantısında çalışır. |
@@ -119,7 +120,7 @@ Sonuçlar `data/results.json` dosyasına yazılır. Bildirim için yukarıdaki d
 ## Sorun giderme
 
 - **Arayüzde "GitHub 401/403":** Anahtarın süresi dolmuş ya da izinleri eksik (Contents ve Actions: Read and write).
-- **Tarama hep "Google Flights yanıtı okunamadı" diyor:** `requirements.txt` içindeki `fast-flights` sürümünü en yenisiyle değiştir. Ara çözüm olarak `SERPAPI_KEY` ekleyebilirsin.
+- **Google Flights (yedek kaynak) 17 Aralık 2026'dan beri sonuç vermiyor:** Google sonuçları sayfaya gömmeyi bıraktı. Ana kaynak Kiwi.com olduğu için tarama etkilenmez. Eski not: `requirements.txt` içindeki `fast-flights` sürümünü en yenisiyle değiştir. Ara çözüm olarak `SERPAPI_KEY` ekleyebilirsin.
 - **Actions sonuçları kaydedemiyor (push hatası):** Deponun **Settings → Actions → General → Workflow permissions** ayarını **Read and write permissions** yap.
 - **Zamanlanmış tarama durdu:** GitHub, 60 gün boyunca hiç commit almayan açık depolarda zamanlanmış görevleri kapatır. Radar her gün sonuç commit'lediği için normalde olmaz. Olursa Actions sekmesinden yeniden etkinleştir.
 

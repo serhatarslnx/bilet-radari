@@ -209,3 +209,40 @@ def test_regiojet_parse(monkeypatch):
     assert round(o.price, 2) == round(11.9 * 2 * 44, 2)
     assert (o.depart, o.arrive, o.duration_min, o.stops, o.carrier) == ("05:17", "09:52", 275, 0, "RegioJet")
     assert p.search(SearchRequest("Ankara|Ankara", "Praha|Prag", "2027-03-07", 1, "none", 1, "TRY")) == []
+
+
+def _kiwi_itinerary(day, hh, price, carrier="Wizz Air", num="W62488", checked=1):
+    return {
+        "price": price, "bookingUrl": "https://kiwi.com/u/x",
+        "baggage": {"personalItem": 1, "cabinBag": 0, "checkedBag": checked},
+        "outbound": {"from": "ESB", "to": "BUD", "departureTime": f"{day}T{hh}:00", "arrivalTime": f"{day}T{hh}:30",
+                     "durationSeconds": 7200, "stops": 0, "route": ["ESB", "BUD"],
+                     "segments": [{"carrierName": carrier, "flightNumber": num}]},
+    }
+
+
+def test_kiwi_window_and_bags(monkeypatch):
+    from radar.providers import kiwi as K
+    from radar.providers.base import FX, Budget, SearchRequest
+
+    calls = []
+
+    async def fake_call(args):
+        calls.append(args)
+        if "departureDateTo" in args:  # 3 günlük pencere: 11 ve 13 Mart'ta uçuş var, 12'de yok
+            return {"currency": "TRY", "itineraries": [_kiwi_itinerary("2027-03-11", "10", 4056),
+                                                        _kiwi_itinerary("2027-03-13", "11", 4500)]}
+        return {"currency": "TRY", "itineraries": [_kiwi_itinerary("2027-03-12", "09", 6000)]}
+
+    monkeypatch.setattr(K, "_call", fake_call)
+    fx = FX("TRY", {})
+    fx.rates = {"TRY": 1.0}
+    p = K.KiwiProvider({}, Budget(50, (0, 0)), fx)
+    req = lambda d: SearchRequest("ESB", "BUD", d, 1, "checked", None, "TRY")  # noqa: E731
+    a = p.search(req("2027-03-11"))
+    assert a[0].price == 4056 and a[0].bags_included is True and a[0].carrier == "Wizz Air"
+    assert calls[0]["adults_hold_bags"] == [1] and calls[0]["departureDateTo"] == "13/03/2027"
+    assert p.search(req("2027-03-13"))[0].price == 4500  # pencereden, yeni istek yok
+    assert len(calls) == 1
+    b = p.search(req("2027-03-12"))  # pencerede yoktu: yeni pencere + tek gün
+    assert b[0].price == 6000

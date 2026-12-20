@@ -858,7 +858,7 @@ async function pickPlace(defaultCountry) {
 /* ---------- ayarlar ---------- */
 function renderSettings() {
   setChrome("Ayarlar", false, "settings");
-  const s = { currency: "TRY", flight_provider: "google", max_requests_per_run: 400, train_providers: ["regiojet", "db", "tcdd"], ...S.settings };
+  const s = { currency: "TRY", flight_provider: "kiwi", max_requests_per_run: 400, train_providers: ["regiojet", "db", "tcdd"], ...S.settings };
   const n = { on_first_result: true, drop_percent: 5, on_new_low: true, daily_summary: false, ...(S.settings.notify || {}) };
   const channels = S.results?.notification_channels || [];
   const h = { enabled: true, max_eur: 150, max_eur_ext: 200, min_score: 80, count: 20, ...(S.settings.hotels || {}) };
@@ -877,7 +877,8 @@ function renderSettings() {
       <div class="field"><label for="limit">Tarama başına sorgu sınırı</label><input type="number" id="limit" min="20" max="2000" value="${s.max_requests_per_run}"></div>
     </div>
     <div class="field"><label for="provider">Uçuş fiyat kaynağı</label><select id="provider">
-      <option value="google" ${s.flight_provider !== "serpapi" ? "selected" : ""}>Google Flights (ücretsiz, valizli fiyat)</option>
+      <option value="kiwi" ${!["google", "serpapi"].includes(s.flight_provider) ? "selected" : ""}>Kiwi.com (ücretsiz, valizli fiyat)</option>
+      <option value="google" ${s.flight_provider === "google" ? "selected" : ""}>Google Flights (17 Aralık'tan beri çalışmıyor)</option>
       <option value="serpapi" ${s.flight_provider === "serpapi" ? "selected" : ""}>SerpApi (anahtar gerekir, bagaj hariç)</option></select></div>
     <div class="field"><span class="label">Tren kaynakları</span>
       <label class="check"><input type="checkbox" id="tp-rj" ${s.train_providers.includes("regiojet") ? "checked" : ""}><span>Orta Avrupa: RegioJet (Çekya, Slovakya, Macaristan, Avusturya ve çevresi)</span></label>

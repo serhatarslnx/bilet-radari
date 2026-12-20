@@ -1,6 +1,6 @@
 {
   "currency": "TRY",
-  "flight_provider": "serpapi",
+  "flight_provider": "kiwi",
   "serpapi_fallback": true,
   "train_providers": [
     "regiojet",

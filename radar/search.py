@@ -10,6 +10,7 @@ from .planner import LegQuery
 from .providers.base import FX, Budget, BudgetExceeded, Provider, ProviderError, SearchRequest, log
 from .providers.db_rail import DBRailProvider
 from .providers.google_flights import GoogleFlightsProvider
+from .providers.kiwi import KiwiProvider
 from .providers.mock import MockProvider
 from .providers.regiojet import RegioJetProvider
 from .providers.serpapi import SerpApiProvider
@@ -33,16 +34,27 @@ class Searcher:
 
         if mock:
             self.flight = MockProvider(settings, self.budget, self.fx, mode="flight")
+            self.flight_chain = [self.flight]
             self.serp = None
             self.trains = {"db": MockProvider(settings, self.budget, self.fx, mode="train"),
                            "tcdd": MockProvider(settings, self.budget, self.fx, mode="train")}
             return
 
         self.serp = SerpApiProvider(settings, self.serp_budget, self.fx)
-        if settings.get("flight_provider") == "serpapi" and self.serp.available()[0]:
-            self.flight: Provider = self.serp
-        else:
-            self.flight = GoogleFlightsProvider(settings, self.budget, self.fx)
+        # uçuş kaynakları sırası: seçilen kaynak önce, art arda başarısız olursa sıradakine geçilir
+        chain: list[Provider] = []
+        choice = settings.get("flight_provider") or "kiwi"
+        if choice == "serpapi" and self.serp.available()[0]:
+            chain.append(self.serp)
+        if choice == "google":
+            chain.append(GoogleFlightsProvider(settings, self.budget, self.fx))
+        chain.append(KiwiProvider(settings, self.budget, self.fx))
+        if not any(isinstance(p, GoogleFlightsProvider) for p in chain):
+            chain.append(GoogleFlightsProvider(settings, self.budget, self.fx))
+        if self.serp not in chain and settings.get("serpapi_fallback", True) and self.serp.available()[0]:
+            chain.append(self.serp)
+        self.flight_chain = chain
+        self.flight: Provider = chain[0]
         self.trains = {}
         wanted = settings.get("train_providers") or []
         if "regiojet" in wanted:
@@ -74,20 +86,30 @@ class Searcher:
         self.provider_counts[provider.name] = self.provider_counts.get(provider.name, 0) + 1
         return offers
 
+    NAMES = {"kiwi": "Kiwi.com", "google": "Google Flights", "serpapi": "SerpApi"}
+
     def _maybe_fallback(self):
-        g = self.flight
-        if (isinstance(g, GoogleFlightsProvider) and g.consecutive_failures >= 3 and self.serp
-                and self.settings.get("serpapi_fallback", True) and self.serp.available()[0]):
-            log.warning("Google Flights art arda başarısız oldu; SerpApi'ye geçiliyor")
-            self.notes.add("Google Flights yanıt vermediği için SerpApi kullanıldı (20 kg bagaj fiyata dahil değil)")
-            self.flight = self.serp
+        """Seçili uçuş kaynağı art arda 3 kez başarısız olursa zincirdeki sıradakine geç."""
+        cur = self.flight
+        if getattr(cur, "consecutive_failures", 0) < 3 or self.mock:
+            return
+        chain = getattr(self, "flight_chain", [cur])
+        i = chain.index(cur) if cur in chain else len(chain)
+        if i + 1 < len(chain):
+            nxt = chain[i + 1]
+            log.warning("%s art arda başarısız oldu; %s kaynağına geçiliyor", cur.name, nxt.name)
+            note = f"{self.NAMES.get(cur.name, cur.name)} yanıt vermediği için {self.NAMES.get(nxt.name, nxt.name)} kullanıldı"
+            if nxt.name == "serpapi":
+                note += " (20 kg bagaj fiyata dahil değil)"
+            self.notes.add(note)
+            self.flight = nxt
 
     def _flight(self, trip: Trip, q: LegQuery) -> list[Offer]:
         if not q.from_place.airports or not q.to_place.airports or self.flight_down:
             return []
         offers: list[Offer] = []
         pairs = [(a, b) for a in q.from_place.airports for b in q.to_place.airports if a != b]
-        if isinstance(self.flight, SerpApiProvider):
+        if isinstance(self.flight, (SerpApiProvider, KiwiProvider)):
             pairs = [(",".join(q.from_place.airports), ",".join(q.to_place.airports))]
         for a, b in pairs:
             req = SearchRequest(a, b, q.date.isoformat(), trip.passengers, trip.bags, trip.max_stops,
@@ -97,7 +119,7 @@ class Searcher:
             except ProviderError as e:
                 self._error(trip, q, self.flight.name, str(e))
                 self._maybe_fallback()
-                if getattr(self.flight, "consecutive_failures", 0) >= 8:
+                if getattr(self.flight, "consecutive_failures", 0) >= 8 and self.flight is self.flight_chain[-1]:
                     self.flight_down = True
                     self.notes.add("Uçuş kaynağı art arda 8 kez yanıt vermediği için uçuş taraması bu çalışmada durduruldu")
                     break

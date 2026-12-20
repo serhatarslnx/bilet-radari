@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_SETTINGS: dict = {
     "currency": "TRY",
     "language": "en-US",
-    "flight_provider": "google",  # google | serpapi
+    "flight_provider": "kiwi",  # kiwi | google | serpapi
     "serpapi_fallback": True,  # Google bozulursa ve SERPAPI_KEY varsa SerpApi'ye geç
     "train_providers": ["regiojet", "db", "tcdd"],
     "max_requests_per_run": 400,
