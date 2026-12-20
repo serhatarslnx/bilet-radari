@@ -439,15 +439,25 @@ function drawRoute() {
 function legHtml(l, curr) {
   const off = l.arrive_day_offset ? ` (+${l.arrive_day_offset})` : "";
   const times = l.depart ? `, ${l.depart} → ${l.arrive || "?"}${off}` : "";
-  const bits = [`${l.origin} → ${l.destination}`, l.carrier, l.stops ? `${l.stops} aktarma` : (l.mode === "flight" ? "direkt" : ""), fmtDur(l.duration_min)].filter(Boolean);
+  const bits = [`${l.origin} → ${l.destination}`, l.carrier, l.stops ? `${l.stops} aktarma` : (l.mode !== "train" ? "direkt" : ""), fmtDur(l.duration_min)].filter(Boolean);
   const warn = l.bags_included === false ? `<div class="warn">Valiz ücreti bu fiyata dahil değil</div>` : "";
   const note = l.note ? `<div class="ld">${esc(l.note)}</div>` : "";
   const unpriced = l.provider === "none";
-  const link = l.link ? `<a href="${esc(l.link)}" target="_blank" rel="noopener">${unpriced ? "Tren seferlerine bak" : l.mode === "train" ? "Bilet sitesinde aç" : "Google Flights'ta aç"}</a>` : "";
-  const eur = l.mode === "train" && l.price_eur != null && curr !== "EUR" ? `<small>≈ ${fmtMoney(l.price_eur, "EUR")}</small>` : "";
-  return `<li class="${l.mode}"><div class="lt">${fmtDate(l.date)} ${fmtDow(l.date)}${esc(times)}</div>
+  const linkText = { none: "Tren seferlerine bak", manual: "Tren seferlerine bak", flixbus: "FlixBus'ta aç", kiwi: "Kiwi.com'da aç", google: "Google Flights'ta aç", serpapi: "Google Flights'ta aç" }[l.provider]
+    || (l.mode === "flight" ? "Bilet sitesinde aç" : "Bilet sitesinde aç");
+  const link = l.link ? `<a href="${esc(l.link)}" target="_blank" rel="noopener">${linkText}</a>` : "";
+  const eur = l.mode !== "flight" && l.price_eur != null && curr !== "EUR" ? `<small>≈ ${fmtMoney(l.price_eur, "EUR")}</small>` : "";
+  const tag = l.mode === "bus" ? `<span class="ltag">Otobüs</span>` : l.provider === "manual" ? `<span class="ltag">Elle girildi</span>` : "";
+  return `<li class="${l.mode}${l.provider === "manual" ? " manual" : ""}"><div class="lt">${fmtDate(l.date)} ${fmtDow(l.date)}${esc(times)}</div>
     <div class="lp">${unpriced ? "Fiyat yok" : fmtMoney(l.price, curr)}${eur}</div>
-    <div class="ld">${esc(bits.join(", "))}</div>${note}${warn}${link}</li>`;
+    <div class="ld">${tag}${esc(bits.join(", "))}</div>${note}${warn}${scheduleHtml(l)}${link}</li>`;
+}
+
+function scheduleHtml(l) {
+  const s = l.schedule || [];
+  if (!s.length) return "";
+  const rows = s.map((x) => `<li><b>${esc(x.dep)} → ${esc(x.arr)}${x.day_offset ? ` (+${x.day_offset})` : ""}</b> ${esc(x.name)}<span>${esc(x.from)} → ${esc(x.to)}</span></li>`).join("");
+  return `<details class="sched"><summary>Direkt tren saatleri (${s.length})</summary><ul>${rows}</ul><p>Saatler Transitous tarifesinden; fiyat içermez. Bileti operatörün sitesinden al.</p></details>`;
 }
 
 function renderDetail(id) {
@@ -680,7 +690,16 @@ function renderEdit(id) {
   const t = draft, w = t.window;
   const chips = (list, slot) => list.map((p, i) => `<span class="chip">${esc(p.label)} <small>${esc((p.airports || []).join(" "))}</small><button type="button" aria-label="${esc(p.label)} kaldır" data-rm="${slot}:${i}">×</button></span>`).join("")
     + `<button type="button" class="chip add" data-add="${slot}">${list.length ? "Alternatif şehir ekle" : "Şehir seç"}</button>`;
-  const modeSeg = (i) => `<div class="leg-mode"><span>Ulaşım</span><div class="seg" role="group" aria-label="${i + 1}. bacak ulaşım türü">${Object.entries(MODES).map(([k, v]) => `<button type="button" data-mode="${i}:${k}" aria-pressed="${(t.route.modes[i] || "flight") === k}">${v}</button>`).join("")}</div></div>`;
+  const manualRow = (i) => {
+    if ((t.route.modes[i] || "flight") === "flight") return "";
+    const m = (t.route.manual_prices || [])[i] || {};
+    const cur = m.currency || "EUR";
+    return `<div class="manual-price"><label for="mp${i}">Elle tren fiyatı</label>
+      <input type="number" id="mp${i}" min="0" step="any" inputmode="decimal" data-manual="${i}" value="${m.amount ?? ""}" placeholder="boş">
+      <select data-mcur="${i}" aria-label="${i + 1}. bacak elle fiyat para birimi">${["EUR", "TRY"].map((c) => `<option ${c === cur ? "selected" : ""}>${c}</option>`).join("")}</select>
+      <div class="hint">Otomatik tren fiyatı bulunamazsa toplamda bu fiyat kullanılır. Boş bırakırsan otobüs fiyatı denenir.</div></div>`;
+  };
+  const modeSeg = (i) => `<div class="leg-mode"><span>Ulaşım</span><div class="seg" role="group" aria-label="${i + 1}. bacak ulaşım türü">${Object.entries(MODES).map(([k, v]) => `<button type="button" data-mode="${i}:${k}" aria-pressed="${(t.route.modes[i] || "flight") === k}">${v}</button>`).join("")}</div></div>${manualRow(i)}`;
 
   let stopsHtml = "";
   t.route.stops.forEach((s, i) => {
@@ -754,6 +773,13 @@ function renderEdit(id) {
     if (el.id === "freq") t.frequency = el.value;
     if (el.id === "hotels-on") t.hotels = el.checked;
     if (el.dataset.stay != null) t.route.stops[Number(el.dataset.stay)].stay_days = Math.max(1, Number(el.value) || 1);
+    if (el.dataset.manual != null || el.dataset.mcur != null) {
+      const i = Number(el.dataset.manual ?? el.dataset.mcur);
+      const mp = (t.route.manual_prices = t.route.manual_prices || []);
+      while (mp.length <= i) mp.push(null);
+      const amount = $(`[data-manual="${i}"]`, f).value;
+      mp[i] = amount === "" || Number(amount) <= 0 ? null : { amount: Number(amount), currency: $(`[data-mcur="${i}"]`, f).value };
+    }
     sum();
   });
   f.addEventListener("click", async (ev) => {
@@ -774,10 +800,12 @@ function renderEdit(id) {
     } else if (b.dataset.rmstop) {
       t.route.stops.splice(Number(b.dataset.rmstop), 1);
       t.route.modes.splice(Number(b.dataset.rmstop) + 1, 1);
+      if (t.route.manual_prices) t.route.manual_prices.splice(Number(b.dataset.rmstop) + 1, 1);
       renderEdit(id);
     } else if (b.id === "addstop") {
       t.route.stops.push({ places: [], stay_days: 3 });
       t.route.modes.splice(t.route.stops.length - 1, 0, "flight");
+      if (t.route.manual_prices) t.route.manual_prices.splice(t.route.stops.length - 1, 0, null);
       renderEdit(id);
     }
   });
@@ -793,6 +821,8 @@ function renderEdit(id) {
     if (problems.length) { toast(`Eksik: ${problems.join(", ")}`, true); return; }
     while (t.route.modes.length < t.route.stops.length + 1) t.route.modes.push("flight");
     t.route.modes = t.route.modes.slice(0, t.route.stops.length + 1);
+    const mp = t.route.modes.map((m, i) => (m !== "flight" && t.route.manual_prices?.[i]) || null);
+    if (mp.some(Boolean)) t.route.manual_prices = mp; else delete t.route.manual_prices;
     const clean = JSON.parse(JSON.stringify(t)); delete clean._for;
     if (!clean.id) clean.id = slug(clean.name) + "-" + Math.random().toString(36).slice(2, 6);
     const before = S.trips;

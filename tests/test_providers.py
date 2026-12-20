@@ -246,3 +246,89 @@ def test_kiwi_window_and_bags(monkeypatch):
     assert len(calls) == 1
     b = p.search(req("2027-03-12"))  # pencerede yoktu: yeni pencere + tek gün
     assert b[0].price == 6000
+
+
+def test_flixbus_conversion(monkeypatch):
+    from radar.providers.flixbus import FlixBusProvider
+    p = FlixBusProvider(SETTINGS, Budget(10, (0, 0)), fx())
+    calls = []
+
+    def fake(url, params):
+        calls.append(url)
+        if "autocomplete" in url:
+            return {"Budapest": [{"name": "Budapest", "country": "hu", "id": "B1"}, {"name": "Budapest Airport", "country": "hu", "id": "B2"}],
+                    "Bratislava": [{"name": "Bratislava Airport", "country": "sk", "id": "X"}, {"name": "Bratislava", "country": "sk", "id": "S1"}]}[params["q"]]
+        assert params["from_city_id"] == "B1" and params["to_city_id"] == "S1" and params["departure_date"] == "07.03.2027"
+        return {"trips": [{"results": {
+            "a": {"status": "available", "price": {"total": 12.49}, "departure": {"date": "2027-03-07T07:00:00+01:00"},
+                  "arrival": {"date": "2027-03-07T09:30:00+01:00"}, "legs": [{"means_of_transport": "bus"}]},
+            "b": {"status": "full", "price": {"total": 5}, "departure": {"date": "2027-03-07T08:00:00+01:00"},
+                  "arrival": {"date": "2027-03-07T10:30:00+01:00"}, "legs": []},
+            "c": {"status": "available", "price": {"total": 9}, "departure": {"date": "2027-03-08T00:30:00+01:00"},
+                  "arrival": {"date": "2027-03-08T03:00:00+01:00"}, "legs": []}}}]}
+
+    monkeypatch.setattr(p, "_get", fake)
+    req = SearchRequest("Budapest|Budapeşte", "Bratislava|Bratislava", "2027-03-07", 1, "checked", 1, "TRY")
+    out = p.search(req, ("HU", "SK"))
+    assert len(out) == 1
+    o = out[0]
+    assert (o.mode, o.carrier, o.depart, o.arrive, o.duration_min, o.bags_included) == ("bus", "FlixBus", "07:00", "09:30", 150, True)
+    assert round(o.price, 2) == round(12.49 * 44, 2) and o.price_eur == 12.49 and "rideDate=07.03.2027" in o.link
+    p.search(req, ("HU", "SK"))
+    assert sum("autocomplete" in c for c in calls) == 2  # şehir kimlikleri önbellekte
+
+
+def test_transitous_direct_trains(monkeypatch):
+    from radar.providers.transitous import TransitousSchedule
+    s = TransitousSchedule(Budget(20, (0, 0)))
+    plans = []
+
+    def leg(mode, name, a, b, t0, t1):
+        return {"mode": mode, "routeShortName": name, "startTime": t0, "endTime": t1,
+                "from": {"name": a, "tz": "Europe/Budapest"}, "to": {"name": b, "tz": "Europe/Bratislava"}}
+
+    def fake(path, params):
+        if path == "geocode":
+            return [{"type": "PLACE", "name": params["text"]},
+                    {"type": "STOP", "name": "Budapest-Nyugati", "id": "NY", "modes": ["LONG_DISTANCE"]},
+                    {"type": "STOP", "name": "Kőbánya", "id": "KO", "modes": ["REGIONAL_RAIL"]},
+                    {"type": "STOP", "name": "Bratislava hl.st.", "id": "BR", "modes": ["LONG_DISTANCE"]}]
+        plans.append(params["fromPlace"])
+        return {"itineraries": [
+            {"legs": [leg("WALK", "", "x", "y", "", ""), leg("HIGHSPEED_RAIL", "RJ 174", "Budapest-Nyugati", "Bratislava hl.st.", "2027-03-07T06:30:00Z", "2027-03-07T08:55:00Z")]},
+            {"legs": [leg("LONG_DISTANCE", "rj  174", "Budapest-Nyugati pu", "Bratislava", "2027-03-07T06:25:00Z", "2027-03-07T08:55:00Z")]},
+            {"legs": [leg("LONG_DISTANCE", "EC 140", "Kelenföld", "Wien", "2027-03-07T07:30:00Z", "2027-03-07T10:00:00Z"),
+                      leg("REGIONAL_RAIL", "REX 2", "Wien", "Bratislava", "2027-03-07T10:30:00Z", "2027-03-07T11:30:00Z")]},
+            {"legs": [leg("LONG_DISTANCE", "EC 130", "Budapest-Nyugati", "Bratislava hl.st.", "2027-03-07T06:12:00Z", "2027-03-07T08:44:00Z")]},
+        ]}
+
+    monkeypatch.setattr(s, "_get", fake)
+    out = s.direct_trains("Budapest", "Bratislava", "2027-03-07")
+    assert [(x["dep"], x["arr"], x["name"]) for x in out] == [("07:12", "09:44", "EC 130"), ("07:30", "09:55", "RJ 174")]
+    n = len(plans)
+    assert s.direct_trains("Budapest", "Bratislava", "2027-03-08") == out and len(plans) == n  # şehir çifti başına bir kez
+
+
+def test_regiojet_retries_once(monkeypatch):
+    import requests
+    from radar.providers.regiojet import RegioJetProvider
+    import radar.providers.regiojet as rj
+    monkeypatch.setattr(rj.time, "sleep", lambda s: None)
+    p = RegioJetProvider(SETTINGS, Budget(10, (0, 0)), fx())
+    n = {"c": 0}
+
+    class R:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"routes": []}
+
+    def get(url, params=None, timeout=None):
+        n["c"] += 1
+        if n["c"] == 1:
+            raise requests.ConnectTimeout("zaman aşımı")
+        return R()
+
+    monkeypatch.setattr(p.session, "get", get)
+    assert p._get("u") == {"routes": []} and n["c"] == 2

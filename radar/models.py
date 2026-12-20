@@ -6,7 +6,7 @@ import json
 from dataclasses import asdict, dataclass, field
 from datetime import date
 
-MODES = ("flight", "train", "any")
+MODES = ("flight", "train", "any")  # teklifler ayrıca "bus" olabilir (tren yerine otobüs)
 FREQUENCIES = ("daily", "hourly")
 BAGS = ("none", "cabin", "checked", "both")  # both = kabin + 20 kg bagaj
 
@@ -65,6 +65,7 @@ class Trip:
     target_price: float | None
     frequency: str = "daily"  # daily: günde bir, hourly: saatte bir
     hotels: bool = True  # duraklar için otel önerisi aransın mı
+    manual_prices: list = field(default_factory=list)  # bacak başına (tutar, para birimi) ya da None
     raw: dict = field(default_factory=dict, repr=False)
 
     @property
@@ -105,9 +106,12 @@ class Offer:
     link: str | None = None
     note: str | None = None
     price_eur: float | None = None  # tren biletlerinde euro karşılığı
+    schedule: list[dict] | None = None  # fiyatsız tren bacağı için o günün direkt tren saatleri
 
     def to_dict(self) -> dict:
         d = asdict(self)
+        if self.schedule is None:
+            d.pop("schedule")
         d["price"] = round(self.price, 2)
         if self.price_eur is not None:
             d["price_eur"] = round(self.price_eur, 2)

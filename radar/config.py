@@ -16,6 +16,8 @@ DEFAULT_SETTINGS: dict = {
     "flight_provider": "kiwi",  # kiwi | google | serpapi
     "serpapi_fallback": True,  # Google bozulursa ve SERPAPI_KEY varsa SerpApi'ye geç
     "train_providers": ["regiojet", "db", "tcdd"],
+    "bus_fallback": True,  # tren fiyatı alınamazsa FlixBus otobüs fiyatını kullan
+    "rail_schedules": True,  # fiyatsız tren bacağında Transitous'tan direkt tren saatlerini göster
     "max_requests_per_run": 400,
     "request_delay_seconds": [1.5, 3.5],
     "top_n": 5,
@@ -114,6 +116,19 @@ def parse_trip(d: dict) -> Trip:
         if m not in MODES:
             raise TripError(f"bilinmeyen ulaşım türü: {m}")
 
+    manual = []
+    raw_manual = list(route.get("manual_prices") or [])
+    for i in range(len(modes)):
+        m = raw_manual[i] if i < len(raw_manual) else None
+        try:
+            amount = float(m.get("amount")) if isinstance(m, dict) and m.get("amount") not in (None, "") else None
+        except (TypeError, ValueError) as e:
+            raise TripError(f"{i + 1}. bacak için elle girilen fiyat geçersiz") from e
+        if amount is not None and amount > 0 and modes[i] != "flight":
+            manual.append((amount, str(m.get("currency") or "EUR").upper()))
+        else:
+            manual.append(None)
+
     bags = d.get("bags", "checked")
     if bags not in BAGS:
         raise TripError(f"bilinmeyen valiz seçeneği: {bags}")
@@ -143,6 +158,7 @@ def parse_trip(d: dict) -> Trip:
         target_price=float(target) if target not in (None, "") else None,
         frequency=frequency,
         hotels=bool(d.get("hotels", True)),
+        manual_prices=manual,
         raw=d,
     )
 

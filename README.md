@@ -138,3 +138,14 @@ Sonuçlar `data/results.json` dosyasına yazılır. Bildirim için yukarıdaki d
 - `scripts/build_locations.py`: şehir ve havalimanı listesini OurAirports verisinden yeniden üretir
 
 Üçüncü taraf veriler: Havalimanı listesi [OurAirports](https://ourairports.com/data/) (kamu malı). TCDD istasyon listesi [yht-bilet-mcp-server](https://github.com/Cihatata/yht-bilet-mcp-server) (MIT). Uçuş sorgusu [fast-flights](https://github.com/AWeirdDev/flights) (MIT). Bu araç kişisel kullanım içindir; kaynak sitelerin kullanım koşullarına uymak kullanıcının sorumluluğundadır.
+
+### Fiyatı alınamayan tren bacakları
+
+Bazı hatlarda (ör. Budapeşte–Bratislava) trenin fiyatını otomatik almanın kurallara uygun bir yolu yok. Böyle bir bacakta sırasıyla şunlar denenir:
+
+1. **Elle fiyat:** Seyahat düzenleyicisinde o bacak için yazdığın tren fiyatı ("Elle girildi" etiketiyle toplama eklenir).
+2. **FlixBus:** Elle fiyat yoksa aynı güzergahın otobüs fiyatı toplama eklenir ("Otobüs" etiketiyle, 20 kg bagaj dahil).
+3. Hiçbiri yoksa bacak "Fiyat yok" olarak kalır ve toplama girmez.
+
+Her üç durumda da o günün direkt tren saatleri [Transitous](https://transitous.org) tarifesinden gösterilir (fiyat içermez).
+RegioJet zaman aşımına uğrarsa kısa bir beklemeyle bir kez daha denenir.

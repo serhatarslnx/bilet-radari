@@ -140,6 +140,14 @@ main { max-width: 760px; margin: 0 auto; padding: 0 18px 24px; }
 .legs { margin: 10px 0 0; padding: 0; list-style: none; }
 .legs li { display: grid; grid-template-columns: 1fr auto; gap: 0 12px; padding: 8px 0 8px 12px; border-left: 3px solid var(--grid); margin-bottom: 6px; }
 .legs li.train { border-left-color: var(--water-4); }
+.legs li.bus { border-left-color: var(--amber); border-left-style: dashed; }
+.legs .ltag { display: inline-block; margin-right: 6px; padding: 0 6px; border: 1px solid var(--ink-2); border-radius: 3px; font-size: 13px; font-weight: 500; color: var(--ink-2); vertical-align: 1px; }
+.legs .sched { grid-column: 1 / -1; margin: 4px 0 2px; font-size: 14px; }
+.legs .sched summary { cursor: pointer; font-weight: 600; color: var(--ink); }
+.legs .sched ul { list-style: none; margin: 6px 0 0; padding: 0; }
+.legs .sched li { display: block; border: 0; margin: 0; padding: 3px 0; }
+.legs .sched li span { display: block; color: var(--ink-2); font-size: 13px; }
+.legs .sched p { margin: 4px 0 0; color: var(--ink-2); font-size: 13px; }
 .legs .lt { font-weight: 600; }
 .legs .ld { color: var(--ink-2); font-size: 14px; }
 .legs .lp { grid-row: 1 / span 2; grid-column: 2; font: 600 18px/1.2 var(--font-num); text-align: right; }
@@ -185,6 +193,11 @@ input:focus, select:focus { border-color: var(--ink); outline: none; box-shadow:
 .chip small { color: var(--ink-2); }
 .chip button { border: 0; background: none; width: 28px; height: 28px; border-radius: 50%; cursor: pointer; font-size: 16px; }
 .chip.add { border-style: dashed; padding: 4px 12px; cursor: pointer; background: none; }
+.manual-price { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 10px; font-size: 15px; }
+.manual-price label { color: var(--ink-2); }
+.manual-price input { width: 110px; }
+.manual-price select { width: auto; }
+.manual-price .hint { flex-basis: 100%; font-size: 13px; color: var(--ink-2); }
 .leg-mode { margin: 10px 0 0; display: flex; gap: 10px; align-items: center; font-size: 15px; color: var(--ink-2); }
 .stay { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin-top: 10px; font-size: 15px; }
 .stay .hint { flex-basis: 100%; font-size: 13px; color: var(--ink-2); }

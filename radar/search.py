@@ -9,12 +9,14 @@ from .models import Offer, Trip
 from .planner import LegQuery
 from .providers.base import FX, Budget, BudgetExceeded, Provider, ProviderError, SearchRequest, log
 from .providers.db_rail import DBRailProvider
+from .providers.flixbus import FlixBusProvider
 from .providers.google_flights import GoogleFlightsProvider
 from .providers.kiwi import KiwiProvider
 from .providers.mock import MockProvider
 from .providers.regiojet import RegioJetProvider
 from .providers.serpapi import SerpApiProvider
 from .providers.tcdd import TCDDProvider
+from .providers.transitous import TransitousSchedule
 
 
 class Searcher:
@@ -31,6 +33,8 @@ class Searcher:
         self.notes: set[str] = set()
         self.provider_counts: dict[str, int] = {}
         self.flight_down = False
+        self.bus = None
+        self.schedule = None
 
         if mock:
             self.flight = MockProvider(settings, self.budget, self.fx, mode="flight")
@@ -68,6 +72,10 @@ class Searcher:
                 self.trains["tcdd"] = tcdd
             else:
                 self.notes.add(f"TCDD treni atlandı: {why}")
+        if settings.get("bus_fallback", True):
+            self.bus = FlixBusProvider(settings, self.budget, self.fx)
+        if settings.get("rail_schedules", True):
+            self.schedule = TransitousSchedule(Budget(40, (0.5, 1.0)))
 
     # -- yardımcılar -------------------------------------------------------
     def _run(self, provider: Provider, req: SearchRequest) -> list[Offer]:
@@ -186,9 +194,74 @@ class Searcher:
                 self.notes.add(str(e) + " – bazı tarihler taranamadı")
                 exhausted = True
             if not offers and q.mode in ("train", "any") and not exhausted:
-                offers = [self._unpriced_train(q)]
+                try:
+                    offers = self._train_fallback(trip, q)
+                except BudgetExceeded as e:
+                    self.notes.add(str(e) + " – bazı tarihler taranamadı")
+                    exhausted = True
+                    offers = [self._unpriced_train(q)]
             out[q.key] = offers
         return out, exhausted
+
+    @staticmethod
+    def leg_index(trip: Trip, q: LegQuery) -> int:
+        slots = [trip.origins] + [s.places for s in trip.stops]
+        return next((i for i, ps in enumerate(slots) if any(p.id == q.from_place.id for p in ps)), 0)
+
+    def _train_fallback(self, trip: Trip, q: LegQuery) -> list[Offer]:
+        """Tren fiyatı alınamayan bacak: elle girilen fiyat, yoksa FlixBus, yoksa fiyatsız yer tutucu.
+        Hepsine o günün direkt tren saatleri (Transitous) eklenir."""
+        sched = self._schedule(q)
+        idx = self.leg_index(trip, q)
+        manual = trip.manual_prices[idx] if idx < len(trip.manual_prices) else None
+        offers: list[Offer] = []
+        if manual:
+            offers = [self._manual(trip, q, *manual)]
+        elif self.bus is not None:
+            a, b = q.from_place.rail or q.from_place.label, q.to_place.rail or q.to_place.label
+            req = SearchRequest(f"{a}|{q.from_place.label}", f"{b}|{q.to_place.label}", q.date.isoformat(),
+                                trip.passengers, trip.bags, trip.max_stops, self.settings["currency"])
+            key = ("flixbus", req.origin_code, req.destination_code, req.date, req.passengers)
+            if key not in self.cache:
+                try:
+                    self.cache[key] = self.bus.search(req, (q.from_place.country, q.to_place.country))
+                    self.provider_counts["flixbus"] = self.provider_counts.get("flixbus", 0) + 1
+                except ProviderError as e:
+                    self._error(trip, q, "flixbus", str(e))
+                    self.cache[key] = []
+            offers = [Offer(**{**o.__dict__}) for o in self.cache[key]]
+            if offers:
+                self.notes.add("Tren fiyatı alınamayan bacaklarda FlixBus otobüs fiyatı kullanıldı")
+        if not offers:
+            offers = [self._unpriced_train(q)]
+        if sched:
+            for o in offers:
+                o.schedule = sched
+        return offers
+
+    def _schedule(self, q: LegQuery) -> list[dict]:
+        if self.schedule is None:
+            return []
+        a, b = q.from_place.rail or q.from_place.label, q.to_place.rail or q.to_place.label
+        try:
+            return self.schedule.direct_trains(a, b, q.date.isoformat())
+        except (ProviderError, BudgetExceeded) as e:
+            log.warning("transitous | %s→%s | %s", a, b, e)
+            return []
+
+    def _manual(self, trip: Trip, q: LegQuery, amount: float, currency: str) -> Offer:
+        a, b = q.from_place.rail or q.from_place.label, q.to_place.rail or q.to_place.label
+        price = self.fx.convert(amount, currency)
+        try:
+            eur = self.fx_eur.convert(amount, currency)
+        except ProviderError:
+            eur = None
+        return Offer(
+            provider="manual", mode="train", origin=a, destination=b, date=q.date.isoformat(), price=price,
+            currency=self.fx.target, carrier="Tren", bags_included=True, price_eur=eur,
+            link="https://www.google.com/search?q=" + quote_plus(f"{a} {b} train {q.date.isoformat()}"),
+            note="Fiyat elle girildi; otomatik tren fiyatı alınamadı.",
+        )
 
     def _unpriced_train(self, q: LegQuery) -> Offer:
         """Tren fiyatı alınamayan bacak için yer tutucu: güzergah planda kalsın ama toplam fiyata eklenmesin."""

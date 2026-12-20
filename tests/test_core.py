@@ -175,7 +175,7 @@ def test_unpriced_train_leg_keeps_trip(monkeypatch):
                     "destinations": [ANK], "modes": ["flight", "train", "flight"]}, flex_days=0, stay_variation=0)
     cands, queries = plan(t, TODAY)
     s = Searcher({"currency": "TRY", "train_providers": [], "max_requests_per_run": 100,
-                  "request_delay_seconds": [0, 0]}, mock=False)
+                  "request_delay_seconds": [0, 0], "bus_fallback": False, "rail_schedules": False}, mock=False)
     monkeypatch.setattr(s, "_flight", lambda trip_, q: [_offer(q, 1000)])
     offers, _ = s.search_trip(t, queries)
     best = {k: v[0] for k, v in offers.items()}
@@ -183,3 +183,62 @@ def test_unpriced_train_leg_keeps_trip(monkeypatch):
     o = res["headline"]
     assert o["missing_prices"] == 1 and o["total"] == 2000
     assert [l["provider"] for l in o["legs"]] == ["t", "none", "t"]
+
+
+def test_train_fallback_order(monkeypatch):
+    """Tren fiyatı yoksa: elle girilen fiyat > FlixBus > fiyatsız; tren saatleri hepsine eklenir."""
+    from radar.models import Offer
+    from radar.search import Searcher
+    route = {"origins": [ANK], "stops": [{"places": [BUD], "stay_days": 3}, {"places": [VIE], "stay_days": 3}],
+             "destinations": [ANK], "modes": ["flight", "train", "flight"]}
+    sched = [{"dep": "07:30", "arr": "09:55", "name": "RJ 174", "from": "Budapest-Nyugati", "to": "Wien", "day_offset": 0}]
+
+    def searcher():
+        s = Searcher({"currency": "TRY", "train_providers": [], "max_requests_per_run": 100,
+                      "request_delay_seconds": [0, 0], "fx_fallback": {"EUR": 44.0}}, mock=False)
+        s.fx.rates["EUR"] = 44.0
+        s.fx_eur.rates["TRY"] = 1 / 44.0
+        monkeypatch.setattr(s, "_flight", lambda trip_, q: [_offer(q, 1000)])
+        monkeypatch.setattr(s.schedule, "direct_trains", lambda a, b, d: sched)
+        return s
+
+    # 1) FlixBus fiyatı toplama girer
+    t = trip(route=route, flex_days=0, stay_variation=0)
+    cands, queries = plan(t, TODAY)
+    s = searcher()
+    bus = Offer("flixbus", "bus", "Budapest", "Wien", "x", 550.0, "TRY", carrier="FlixBus", price_eur=12.5)
+    monkeypatch.setattr(s.bus, "search", lambda req, c: [bus])
+    offers, _ = s.search_trip(t, queries)
+    res = optimize(t, cands, {k: min(v, key=lambda o: o.price) for k, v in offers.items()})
+    legs = res["headline"]["legs"]
+    assert [l["mode"] for l in legs] == ["flight", "bus", "flight"]
+    assert res["headline"]["total"] == 2550 and res["headline"]["missing_prices"] == 0
+    assert legs[1]["schedule"][0]["name"] == "RJ 174" and "schedule" not in legs[0]
+
+    # 2) elle girilen fiyat otobüsün önüne geçer (otobüs sorulmaz)
+    t = trip(route={**route, "manual_prices": [None, {"amount": 30, "currency": "EUR"}, None]}, flex_days=0, stay_variation=0)
+    cands, queries = plan(t, TODAY)
+    s = searcher()
+    monkeypatch.setattr(s.bus, "search", lambda req, c: (_ for _ in ()).throw(AssertionError("sorulmamalı")))
+    offers, _ = s.search_trip(t, queries)
+    res = optimize(t, cands, {k: min(v, key=lambda o: o.price) for k, v in offers.items()})
+    leg = res["headline"]["legs"][1]
+    assert leg["provider"] == "manual" and leg["price"] == 1320 and leg["price_eur"] == 30
+    assert leg["schedule"] == sched
+
+    # 3) ikisi de yoksa fiyatsız yer tutucu, saatler yine görünür
+    t = trip(route=route, flex_days=0, stay_variation=0)
+    cands, queries = plan(t, TODAY)
+    s = searcher()
+    monkeypatch.setattr(s.bus, "search", lambda req, c: [])
+    offers, _ = s.search_trip(t, queries)
+    res = optimize(t, cands, {k: min(v, key=lambda o: o.price) for k, v in offers.items()})
+    leg = res["headline"]["legs"][1]
+    assert leg["provider"] == "none" and leg["schedule"] == sched and res["headline"]["missing_prices"] == 1
+
+
+def test_manual_price_parsing():
+    route = {"origins": [ANK], "stops": [{"places": [BUD], "stay_days": 3}], "destinations": [ANK],
+             "modes": ["flight", "train"], "manual_prices": [{"amount": 50, "currency": "EUR"}, {"amount": "25", "currency": "eur"}]}
+    t = trip(route=route)
+    assert t.manual_prices == [None, (25.0, "EUR")]  # uçak bacağına elle fiyat uygulanmaz

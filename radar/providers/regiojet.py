@@ -6,6 +6,7 @@ erişilebilir. Yalnızca RegioJet'in kendi seferlerini kapsar: aynı güzergahta
 """
 from __future__ import annotations
 
+import time
 import unicodedata
 from datetime import datetime
 
@@ -39,14 +40,24 @@ class RegioJetProvider(Provider):
         self.session.headers.update(HEADERS)
         self._cities: dict[str, int] | None = None
 
+    def _get(self, url: str, params: dict | None = None, timeout: int = 40):
+        """Zaman aşımı ya da bağlantı hatasında kısa bir beklemeyle bir kez daha dener."""
+        for attempt in range(2):
+            try:
+                r = self.session.get(url, params=params, timeout=timeout)
+                r.raise_for_status()
+                return r.json()
+            except (requests.Timeout, requests.ConnectionError):
+                if attempt:
+                    raise
+                time.sleep(5)
+
     def cities(self) -> dict[str, int]:
         """Şehir adı ve takma adları → RegioJet şehir kimliği (çalışma başına bir kez indirilir)."""
         if self._cities is None:
             self.budget.take()
             try:
-                r = self.session.get(f"{BASE}/consts/locations", timeout=30)
-                r.raise_for_status()
-                data = r.json()
+                data = self._get(f"{BASE}/consts/locations", timeout=30)
             except Exception as e:  # noqa: BLE001
                 raise ProviderError(f"RegioJet şehir listesi alınamadı: {e}") from e
             out: dict[str, int] = {}
@@ -72,11 +83,9 @@ class RegioJetProvider(Provider):
             return []
         self.budget.take()
         try:
-            r = self.session.get(f"{BASE}/routes/search/simple", timeout=40, params={
+            routes = self._get(f"{BASE}/routes/search/simple", params={
                 "tariffs": "REGULAR", "fromLocationType": "CITY", "fromLocationId": a,
-                "toLocationType": "CITY", "toLocationId": b, "departureDate": req.date})
-            r.raise_for_status()
-            routes = r.json().get("routes") or []
+                "toLocationType": "CITY", "toLocationId": b, "departureDate": req.date}).get("routes") or []
         except Exception as e:  # noqa: BLE001
             raise ProviderError(f"RegioJet sorgusu başarısız: {e}") from e
 
