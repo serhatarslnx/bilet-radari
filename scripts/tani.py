@@ -1,0 +1,29 @@
+"""Geçici tanı: Kiwi.com resmi MCP sunucusu GitHub'dan çalışıyor mu, ne döndürüyor?"""
+import asyncio
+import json
+
+from mcp import ClientSession
+from mcp.client.streamable_http import streamablehttp_client
+
+
+async def main():
+    async with streamablehttp_client("https://mcp.kiwi.com") as (r, w, _):
+        async with ClientSession(r, w) as s:
+            await s.initialize()
+            tools = await s.list_tools()
+            for t in tools.tools:
+                print(">>> ARAÇ", t.name, json.dumps(t.inputSchema, ensure_ascii=False)[:3000])
+            for args in [
+                {"flyFrom": "ESB", "flyTo": "BUD", "departureDate": "04/03/2027", "departureDateFlexRange": 0,
+                 "curr": "EUR", "locale": "en", "passengers": {"adults": 1}},
+            ]:
+                try:
+                    res = await s.call_tool("search-flight", args)
+                    txt = "".join(getattr(c, "text", "") for c in res.content)
+                    print(">>> SONUÇ hata=", res.isError, "uzunluk=", len(txt))
+                    print(">>> " + txt[:4000].replace("\n", "\n>>> "))
+                except Exception as e:  # noqa: BLE001
+                    print(">>> ÇAĞRI HATASI", type(e).__name__, e)
+
+
+asyncio.run(main())
