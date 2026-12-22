@@ -1782,7 +1782,7 @@
        "missing_prices": 0,
        "legs": [
         {
-         "provider": "mock",
+         "provider": "kiwi",
          "mode": "flight",
          "origin": "ESB",
          "destination": "VIE",
@@ -1796,11 +1796,21 @@
          "stops": 0,
          "duration_min": 150,
          "bags_included": true,
-         "link": null,
+         "link": "https://www.kiwi.com/",
          "note": "DEMO verisi",
          "price_eur": null,
          "from_label": "Ankara",
-         "to_label": "Viyana"
+         "to_label": "Viyana",
+         "alt_links": [
+          {
+           "name": "Google Flights'ta havayolu fiyatlarını karşılaştır",
+           "url": "https://www.google.com/travel/flights?q=Flights%20to%20VIE%20from%20ESB%20on%202027-04-12%20oneway%201%20adult&curr=TRY&hl=tr"
+          },
+          {
+           "name": "Pegasus sitesinde bak",
+           "url": "https://www.flypgs.com"
+          }
+         ]
         },
         {
          "provider": "flixbus",
@@ -2257,7 +2267,7 @@
     "missing_prices": 0,
     "legs": [
      {
-      "provider": "mock",
+      "provider": "kiwi",
       "mode": "flight",
       "origin": "ESB",
       "destination": "VIE",
@@ -2271,11 +2281,21 @@
       "stops": 0,
       "duration_min": 150,
       "bags_included": true,
-      "link": null,
+      "link": "https://www.kiwi.com/",
       "note": "DEMO verisi",
       "price_eur": null,
       "from_label": "Ankara",
-      "to_label": "Viyana"
+      "to_label": "Viyana",
+      "alt_links": [
+       {
+        "name": "Google Flights'ta havayolu fiyatlarını karşılaştır",
+        "url": "https://www.google.com/travel/flights?q=Flights%20to%20VIE%20from%20ESB%20on%202027-04-12%20oneway%201%20adult&curr=TRY&hl=tr"
+       },
+       {
+        "name": "Pegasus sitesinde bak",
+        "url": "https://www.flypgs.com"
+       }
+      ]
      },
      {
       "provider": "flixbus",

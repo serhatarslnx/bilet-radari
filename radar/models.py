@@ -107,11 +107,13 @@ class Offer:
     note: str | None = None
     price_eur: float | None = None  # tren biletlerinde euro karşılığı
     schedule: list[dict] | None = None  # fiyatsız tren bacağı için o günün direkt tren saatleri
+    alt_links: list[dict] | None = None  # aracı fiyatlarında havayolunun kendi fiyatına bakma bağlantıları
 
     def to_dict(self) -> dict:
         d = asdict(self)
-        if self.schedule is None:
-            d.pop("schedule")
+        for k in ("schedule", "alt_links"):
+            if d.get(k) is None:
+                d.pop(k)
         d["price"] = round(self.price, 2)
         if self.price_eur is not None:
             d["price_eur"] = round(self.price_eur, 2)

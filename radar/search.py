@@ -131,6 +131,9 @@ class Searcher:
                     self.flight_down = True
                     self.notes.add("Uçuş kaynağı art arda 8 kez yanıt vermediği için uçuş taraması bu çalışmada durduruldu")
                     break
+        if any(o.provider == "kiwi" for o in offers):
+            self.notes.add("Uçuş fiyatları Kiwi.com'un aracı satış fiyatıdır; havayolunun kendi sitesinde "
+                           "genelde daha ucuzdur (Türk havayollarında fark %30–70'i bulabiliyor)")
         return offers
 
     def _train(self, trip: Trip, q: LegQuery) -> list[Offer]:

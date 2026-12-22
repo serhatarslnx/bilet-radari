@@ -447,10 +447,17 @@ function legHtml(l, curr) {
     || (l.mode === "flight" ? "Bilet sitesinde aç" : "Bilet sitesinde aç");
   const link = l.link ? `<a href="${esc(l.link)}" target="_blank" rel="noopener">${linkText}</a>` : "";
   const eur = l.mode !== "flight" && l.price_eur != null && curr !== "EUR" ? `<small>≈ ${fmtMoney(l.price_eur, "EUR")}</small>` : "";
-  const tag = l.mode === "bus" ? `<span class="ltag">Otobüs</span>` : l.provider === "manual" ? `<span class="ltag">Elle girildi</span>` : "";
+  const tag = l.mode === "bus" ? `<span class="ltag">Otobüs</span>` : l.provider === "manual" ? `<span class="ltag">Elle girildi</span>`
+    : l.provider === "kiwi" ? `<span class="ltag">Kiwi fiyatı</span>` : "";
   return `<li class="${l.mode}${l.provider === "manual" ? " manual" : ""}"><div class="lt">${fmtDate(l.date)} ${fmtDow(l.date)}${esc(times)}</div>
     <div class="lp">${unpriced ? "Fiyat yok" : fmtMoney(l.price, curr)}${eur}</div>
-    <div class="ld">${tag}${esc(bits.join(", "))}</div>${note}${warn}${scheduleHtml(l)}${link}</li>`;
+    <div class="ld">${tag}${esc(bits.join(", "))}</div>${note}${warn}${scheduleHtml(l)}${altHtml(l)}${link}</li>`;
+}
+
+function altHtml(l) {
+  const a = l.alt_links || [];
+  if (!a.length) return "";
+  return `<div class="alt"><p>Kiwi aracı olarak satar; havayolunun kendi sitesinde genelde daha ucuzdur.</p>${a.map((x) => `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.name)}</a>`).join("")}</div>`;
 }
 
 function scheduleHtml(l) {
@@ -907,7 +914,7 @@ function renderSettings() {
       <div class="field"><label for="limit">Tarama başına sorgu sınırı</label><input type="number" id="limit" min="20" max="2000" value="${s.max_requests_per_run}"></div>
     </div>
     <div class="field"><label for="provider">Uçuş fiyat kaynağı</label><select id="provider">
-      <option value="kiwi" ${!["google", "serpapi"].includes(s.flight_provider) ? "selected" : ""}>Kiwi.com (ücretsiz, valizli fiyat)</option>
+      <option value="kiwi" ${!["google", "serpapi"].includes(s.flight_provider) ? "selected" : ""}>Kiwi.com (ücretsiz, valizli; aracı fiyatı)</option>
       <option value="google" ${s.flight_provider === "google" ? "selected" : ""}>Google Flights (17 Aralık'tan beri çalışmıyor)</option>
       <option value="serpapi" ${s.flight_provider === "serpapi" ? "selected" : ""}>SerpApi (anahtar gerekir, bagaj hariç)</option></select></div>
     <div class="field"><span class="label">Tren kaynakları</span>

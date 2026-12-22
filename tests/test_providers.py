@@ -338,3 +338,13 @@ def test_train_name():
     from radar.providers.transitous import train_name
     assert [train_name(x) for x in ["railjet 174", "rj  276", "EC 130", "railjet xpress 1160", "gyorsvonat 842", ""]] == \
         ["RJ 174", "RJ 276", "EC 130", "RJX 1160", "gyorsvonat 842", "Tren"]
+
+
+def test_kiwi_airline_links():
+    from radar.providers.kiwi import airline_links
+    segs = [{"carrier": "VF"}, {"carrier": "VF"}, {"carrier": "W6"}, {"carrier": "LH"}]
+    links = airline_links(segs, "ESB", "BUD", "2027-03-04", 1)
+    names = [x["name"] for x in links]
+    assert names[0].startswith("Google Flights") and "ESB" in links[0]["url"] and "2027-03-04" in links[0]["url"]
+    assert names[1:] == ["AJet sitesinde bak", "Wizz Air sitesinde bak"]
+    assert links[2]["url"] == "https://wizzair.com/tr-tr/booking/select-flight/ESB/BUD/2027-03-04/null/1/0/0/null"

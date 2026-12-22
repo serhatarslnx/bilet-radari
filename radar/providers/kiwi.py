@@ -15,12 +15,48 @@ from __future__ import annotations
 
 import asyncio
 from datetime import date, datetime, timedelta
+from urllib.parse import quote
 
 from ..models import Offer
 from .base import Provider, ProviderError, SearchRequest, log
 
 URL = "https://mcp.kiwi.com"
 TIMEOUT = 60
+
+# Kiwi bileti aracı olarak satar; fiyatına kendi hizmet bedelini ve valiz ücretini ekler. Türk
+# havayollarında fark büyük olabiliyor (ör. AJet'te ~5.000 ₺ olan valizli bilet Kiwi'de ~8.700 ₺).
+# Bu yüzden her uçuşa havayolunun kendi fiyatına bakılacak bağlantılar eklenir.
+AIRLINE_SITES = {
+    "VF": ("AJet", "https://ajet.com/tr"),
+    "PC": ("Pegasus", "https://www.flypgs.com"),
+    "TK": ("Türk Hava Yolları", "https://www.turkishairlines.com/tr-tr/"),
+    "XQ": ("SunExpress", "https://www.sunexpress.com/tr-tr/"),
+    "W6": ("Wizz Air", "wizz"), "W4": ("Wizz Air", "wizz"), "W9": ("Wizz Air", "wizz"), "5W": ("Wizz Air", "wizz"),
+    "FR": ("Ryanair", "ryanair"), "RK": ("Ryanair", "ryanair"),
+}
+
+
+def airline_links(segs: list[dict], origin: str, dest: str, day: str, adults: int) -> list[dict]:
+    """Google Flights karşılaştırması + uçuşu yapan havayollarının kendi siteleri."""
+    q = quote(f"Flights to {dest} from {origin} on {day} oneway {adults} adult")
+    links = [{"name": "Google Flights'ta havayolu fiyatlarını karşılaştır",
+              "url": f"https://www.google.com/travel/flights?q={q}&curr=TRY&hl=tr"}]
+    seen = set()
+    for s in segs:
+        code = s.get("carrier")
+        if code not in AIRLINE_SITES:
+            continue
+        name, url = AIRLINE_SITES[code]
+        if name in seen:
+            continue
+        seen.add(name)
+        if url == "wizz":
+            url = f"https://wizzair.com/tr-tr/booking/select-flight/{origin}/{dest}/{day}/null/{adults}/0/0/null"
+        elif url == "ryanair":
+            url = (f"https://www.ryanair.com/tr/tr/trip/flights/select?adults={adults}&teens=0&children=0&infants=0"
+                   f"&dateOut={day}&isReturn=false&originIata={origin}&destinationIata={dest}")
+        links.append({"name": f"{name} sitesinde bak", "url": url})
+    return links
 
 
 def _dmy(d: date) -> str:
@@ -126,11 +162,12 @@ class KiwiProvider(Provider):
                 carriers.append(n)
         flights = " / ".join(s.get("flightNumber") or "" for s in segs if s.get("flightNumber"))
         price_conv = self.fx.convert(float(price), currency)
+        origin, dest = out.get("from") or req.origin_code, out.get("to") or req.destination_code
         return Offer(
             provider=self.name,
             mode="flight",
-            origin=out.get("from") or req.origin_code,
-            destination=out.get("to") or req.destination_code,
+            origin=origin,
+            destination=dest,
             date=d0.date().isoformat(),
             price=price_conv,
             currency=self.fx.target,
@@ -143,6 +180,7 @@ class KiwiProvider(Provider):
             bags_included=ok if req.bags != "none" else None,
             link=it.get("bookingUrl"),
             note=(f"{flights}, aktarma: {', '.join(out.get('route', [])[1:-1])}" if len(segs) > 1 else flights) or None,
+            alt_links=airline_links(segs, origin, dest, d0.date().isoformat(), req.passengers),
         )
 
     # -- arayüz -----------------------------------------------------------
