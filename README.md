@@ -69,6 +69,7 @@ Uygulamada bir seyahati kaydettiğinde tarama kendiliğinden başlar. Bir seyaha
 | Kaynak | Ne için | Not |
 |---|---|---|
 | Kiwi.com ([resmi MCP sunucusu](https://www.kiwi.com/ag/pages/mcp/)) | Uçuşlar (ana kaynak) | Ücretsiz, anahtar istemez. Wizz Air, Pegasus, AJet, THY dahil. Valizli fiyat verir. Kiwi.com sunucuyu yapay zekâ asistanları için açtı; aşırı sorgudan kaçınmak için aynı güzergahta 3 günlük pencereler tek istekle çekilir. Ayrı biletli aktarmalar kapalıdır. |
+| Enuygun ([resmi MCP sunucusu](https://ai.enuygun.com/)) | Öne çıkan uçuşlarda canlı karşılaştırma | Ücretsiz, anahtar istemez. 20 kg valizli fiyat verir. Yalnızca her seyahatin en iyi seçenekleri sorulur (seyahat başına en fazla 8, çalışma başına 48). Kapatmak için `price_check: false`. |
 | Google Flights ([fast-flights](https://github.com/AWeirdDev/flights)) | Uçuşlar (yedek) | Ücretsiz, anahtar istemez. Valiz ücreti Google'ın havayollarından aldığı **tahmini** ücrettir; ödeme ekranındaki ücretle birkaç yüz lira fark edebilir. Resmi olmayan bir yöntemdir; Google sayfa yapısını değiştirirse geçici olarak bozulabilir. |
 | SerpApi (isteğe bağlı) | Uçuşlar, yedek | `SERPAPI_KEY` gizli değişkeni eklenirse Google art arda 3 kez yanıt vermediğinde devreye girer. Ücretsiz planda ayda 250 sorgu vardır. 20 kg bagajı fiyata ekleyemez, bu yüzden sonuçlar "valiz hariç" diye işaretlenir. |
 | RegioJet | Orta Avrupa'da tren | Anahtar istemez, GitHub sunucularından çalışır. Çekya, Slovakya, Macaristan, Avusturya ve çevresindeki RegioJet trenlerini kapsar; başka şirketlerin trenleri görünmez. |

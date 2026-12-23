@@ -141,6 +141,12 @@ def run(root: Path = ROOT, only: str | None = None, mock: bool = False, notify: 
         offers, exhausted = searcher.search_trip(trip, prioritized(trip, candidates, queries))
         best = {k: best_offer(v) for k, v in offers.items()}
         result = optimize(trip, candidates, best, int(settings.get("top_n", 5)))
+        done: set = set()
+        for _ in range(3):  # fiyatlar değişince öne çıkan seçenek de değişebilir; yenisini de sor
+            if not searcher.check_prices(trip, queries, result, offers, done):
+                break
+            best = {k: best_offer(v) for k, v in offers.items()}
+            result = optimize(trip, candidates, best, int(settings.get("top_n", 5)))
         trip_out = {**base, **result, "calendars": calendars(trip, queries, best), "partial": exhausted}
         if not result["headline"]:
             trip_out["message"] = "Fiyat bulunamadı. Hata listesine bakın ya da tarihleri/şehirleri kontrol edin."

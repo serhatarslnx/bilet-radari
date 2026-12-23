@@ -348,3 +348,36 @@ def test_kiwi_airline_links():
     assert names[0].startswith("Google Flights") and "ESB" in links[0]["url"] and "2027-03-04" in links[0]["url"]
     assert names[1:] == ["AJet sitesinde bak", "Wizz Air sitesinde bak"]
     assert links[2]["url"] == "https://wizzair.com/tr-tr/booking/select-flight/ESB/BUD/2027-03-04/null/1/0/0/null"
+
+
+def _eny(num, dep, arr, price, bag=None, baggage="cabin 1x4 kg, no checked bag", stops=0):
+    f = {"airline": "AJet", "flight_numbers": num, "departure": dep, "arrival": arr, "stops": stops,
+         "duration": "5h40m", "price": price, "baggage": baggage}
+    if bag:
+        f["baggage_fare"] = {"price": bag}
+    return f
+
+
+def test_enuygun_bag_fares_and_filters(monkeypatch):
+    from datetime import date
+    from radar.models import Place
+    from radar.providers import enuygun as E
+    seen = {}
+
+    async def fake(args):
+        seen.update(args)
+        d = "04.03.2027"
+        return {"currency": "TRY", "search_url": "https://www.enuygun.com/x", "flights": {"departure": [
+            _eny("VF1 VF2", f"{d} 09:55 ESB", f"{d} 13:35 BUD", "6.128 TL", "7.868 TL", stops=1),
+            _eny("LH1", f"{d} 07:00 ESB", f"{d} 13:40 BUD", "20.761 TL", baggage="cabin 1x8 kg, checked 1x23 kg"),
+            _eny("XX1", f"{d} 07:00 ESB", f"{d} 13:40 BUD", "100 TL"),  # valizli fiyatı yok
+            _eny("YY1", f"{d} 07:00 SAW", f"{d} 13:40 BUD", "100 TL", "200 TL"),  # istenmeyen havalimanı
+            _eny("ZZ1", f"{d} 07:00 ESB", f"{d} 13:40 BUD", "100 TL", "200 TL", stops=2)]}}
+
+    monkeypatch.setattr(E, "_call", fake)
+    p = E.EnuygunProvider({}, Budget(5, (0, 0)), fx())
+    out = p.search_leg(Place("a", "Ankara", "TR", ("ESB",)), Place("b", "Budapeşte", "HU", ("BUD",)), date(2027, 3, 4), "checked", 1)
+    assert seen["checked_baggage_kg"] == 20 and seen["departure_date"] == "04.03.2027"
+    assert [(o.price, o.duration_min) for o in out] == [(7868, 340), (20761, 340)]
+    assert out[0].alt_links[1]["name"] == "AJet sitesinde bak" and out[0].bags_included
+    assert E.parse_price("1.234,50 TL") == 1234.5

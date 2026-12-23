@@ -15,6 +15,9 @@ DEFAULT_SETTINGS: dict = {
     "language": "en-US",
     "flight_provider": "kiwi",  # kiwi | google | serpapi
     "serpapi_fallback": True,  # Google bozulursa ve SERPAPI_KEY varsa SerpApi'ye geç
+    "price_check": True,  # öne çıkan uçuşları Enuygun'da canlı karşılaştır
+    "price_check_per_trip": 8,  # bir seyahat için en fazla sorgu
+    "price_check_per_run": 48,  # bir çalışmada en fazla sorgu
     "train_providers": ["regiojet", "db", "tcdd"],
     "bus_fallback": True,  # tren fiyatı alınamazsa FlixBus otobüs fiyatını kullan
     "rail_schedules": True,  # fiyatsız tren bacağında Transitous'tan direkt tren saatlerini göster

@@ -242,3 +242,39 @@ def test_manual_price_parsing():
              "modes": ["flight", "train"], "manual_prices": [{"amount": 50, "currency": "EUR"}, {"amount": "25", "currency": "eur"}]}
     t = trip(route=route)
     assert t.manual_prices == [None, (25.0, "EUR")]  # uçak bacağına elle fiyat uygulanmaz
+
+
+def test_price_check_merges_and_survives_failure(monkeypatch):
+    from radar.models import Offer
+    from radar.providers.base import ProviderError
+    from radar.search import Searcher
+    t = trip(flex_days=0, stay_variation=0)
+    cands, queries = plan(t, TODAY)
+
+    def go(leg):
+        s = Searcher({"currency": "TRY", "train_providers": [], "request_delay_seconds": [0, 0]})
+        s.checker.budget.delay = (0, 0)
+        offers = {q.key: [_offer(q, 1000)] for q in queries}
+        n = {"c": 0}
+
+        def fake(a, b, day, bags, stops):
+            n["c"] += 1
+            return leg(s, day)
+        monkeypatch.setattr(s.checker, "search_leg", fake)
+        pick = lambda: optimize(t, cands, {k: min(v, key=lambda o: o.price) for k, v in offers.items()})
+        res, done = pick(), set()
+        for _ in range(3):
+            if not s.check_prices(t, queries, res, offers, done):
+                break
+            res = pick()
+        return s, res["headline"], n["c"]
+
+    _, h, n = go(lambda s, d: [Offer("enuygun", "flight", "X", "Y", d.isoformat(), 800, "TRY")])
+    assert h["total"] == 1600 and n <= 8
+    assert h["legs"][0]["provider"] == "enuygun" and h["legs"][0]["check"]["prices"]["enuygun"] == 800
+
+    def boom(s, d):
+        s.checker.consecutive_failures += 1
+        raise ProviderError("429")
+    s, h, n = go(boom)
+    assert h["total"] == 2000 and n == 2 and h["legs"][0]["check"]["ok"] is False

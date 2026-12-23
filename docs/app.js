@@ -443,21 +443,32 @@ function legHtml(l, curr) {
   const warn = l.bags_included === false ? `<div class="warn">Valiz ücreti bu fiyata dahil değil</div>` : "";
   const note = l.note ? `<div class="ld">${esc(l.note)}</div>` : "";
   const unpriced = l.provider === "none";
-  const linkText = { none: "Tren seferlerine bak", manual: "Tren seferlerine bak", flixbus: "FlixBus'ta aç", kiwi: "Kiwi.com'da aç", google: "Google Flights'ta aç", serpapi: "Google Flights'ta aç" }[l.provider]
+  const linkText = { none: "Tren seferlerine bak", manual: "Tren seferlerine bak", flixbus: "FlixBus'ta aç", kiwi: "Kiwi.com'da aç", enuygun: "Enuygun'da aç", google: "Google Flights'ta aç", serpapi: "Google Flights'ta aç" }[l.provider]
     || (l.mode === "flight" ? "Bilet sitesinde aç" : "Bilet sitesinde aç");
   const link = l.link ? `<a href="${esc(l.link)}" target="_blank" rel="noopener">${linkText}</a>` : "";
   const eur = l.mode !== "flight" && l.price_eur != null && curr !== "EUR" ? `<small>≈ ${fmtMoney(l.price_eur, "EUR")}</small>` : "";
   const tag = l.mode === "bus" ? `<span class="ltag">Otobüs</span>` : l.provider === "manual" ? `<span class="ltag">Elle girildi</span>`
-    : l.provider === "kiwi" ? `<span class="ltag">Kiwi fiyatı</span>` : "";
+    : l.provider === "kiwi" ? `<span class="ltag">Kiwi fiyatı</span>` : l.provider === "enuygun" ? `<span class="ltag">Enuygun fiyatı</span>` : "";
   return `<li class="${l.mode}${l.provider === "manual" ? " manual" : ""}"><div class="lt">${fmtDate(l.date)} ${fmtDow(l.date)}${esc(times)}</div>
     <div class="lp">${unpriced ? "Fiyat yok" : fmtMoney(l.price, curr)}${eur}</div>
-    <div class="ld">${tag}${esc(bits.join(", "))}</div>${note}${warn}${scheduleHtml(l)}${altHtml(l)}${link}</li>`;
+    <div class="ld">${tag}${esc(bits.join(", "))}</div>${note}${checkHtml(l, curr)}${warn}${scheduleHtml(l)}${altHtml(l)}${link}</li>`;
+}
+
+const SOURCES = { kiwi: "Kiwi", enuygun: "Enuygun", google: "Google Flights", serpapi: "Google Flights" };
+function checkHtml(l, curr) {
+  const c = l.check;
+  if (!c) return "";
+  if (!c.ok) return `<div class="ld">Enuygun ile canlı karşılaştırma yapılamadı.</div>`;
+  const at = new Date(c.at).toLocaleString("tr-TR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  const p = Object.entries(c.prices).sort((a, b) => a[1] - b[1]).map(([k, v]) => `${SOURCES[k] || k} ${fmtMoney(v, curr)}`);
+  if (!c.prices.enuygun) p.push("Enuygun'da uygun uçuş yok");
+  return `<div class="ld">O günün en ucuzu: ${esc(p.join(", "))} (${esc(at)})</div>`;
 }
 
 function altHtml(l) {
   const a = l.alt_links || [];
   if (!a.length) return "";
-  return `<div class="alt"><p>Kiwi aracı olarak satar; havayolunun kendi sitesinde genelde daha ucuzdur.</p>${a.map((x) => `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.name)}</a>`).join("")}</div>`;
+  return `<div class="alt"><p>Kiwi ve Enuygun aracıdır, ödeme adımında servis bedeli ekleyebilir. Almadan önce havayolunun sitesine de bak.</p>${a.map((x) => `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.name)}</a>`).join("")}</div>`;
 }
 
 function scheduleHtml(l) {
@@ -914,7 +925,7 @@ function renderSettings() {
       <div class="field"><label for="limit">Tarama başına sorgu sınırı</label><input type="number" id="limit" min="20" max="2000" value="${s.max_requests_per_run}"></div>
     </div>
     <div class="field"><label for="provider">Uçuş fiyat kaynağı</label><select id="provider">
-      <option value="kiwi" ${!["google", "serpapi"].includes(s.flight_provider) ? "selected" : ""}>Kiwi.com (ücretsiz, valizli; aracı fiyatı)</option>
+      <option value="kiwi" ${!["google", "serpapi"].includes(s.flight_provider) ? "selected" : ""}>Kiwi.com + Enuygun karşılaştırması (ücretsiz)</option>
       <option value="google" ${s.flight_provider === "google" ? "selected" : ""}>Google Flights (17 Aralık'tan beri çalışmıyor)</option>
       <option value="serpapi" ${s.flight_provider === "serpapi" ? "selected" : ""}>SerpApi (anahtar gerekir, bagaj hariç)</option></select></div>
     <div class="field"><span class="label">Tren kaynakları</span>

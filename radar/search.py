@@ -2,13 +2,14 @@
 from __future__ import annotations
 
 import os
-
+from datetime import datetime, timedelta, timezone
 from urllib.parse import quote_plus
 
 from .models import Offer, Trip
 from .planner import LegQuery
 from .providers.base import FX, Budget, BudgetExceeded, Provider, ProviderError, SearchRequest, log
 from .providers.db_rail import DBRailProvider
+from .providers.enuygun import EnuygunProvider, log_result
 from .providers.flixbus import FlixBusProvider
 from .providers.google_flights import GoogleFlightsProvider
 from .providers.kiwi import KiwiProvider
@@ -35,6 +36,8 @@ class Searcher:
         self.flight_down = False
         self.bus = None
         self.schedule = None
+        self.checker = None
+        self.checked: dict[tuple, list[Offer] | None] = {}  # None: soruldu, yanıt alınamadı
 
         if mock:
             self.flight = MockProvider(settings, self.budget, self.fx, mode="flight")
@@ -58,6 +61,8 @@ class Searcher:
         if self.serp not in chain and settings.get("serpapi_fallback", True) and self.serp.available()[0]:
             chain.append(self.serp)
         self.flight_chain = chain
+        if settings.get("price_check", True):
+            self.checker = EnuygunProvider(settings, Budget(int(settings.get("price_check_per_run", 48)), (2.0, 4.0)), self.fx)
         self.flight: Provider = chain[0]
         self.trains = {}
         wanted = settings.get("train_providers") or []
@@ -132,9 +137,58 @@ class Searcher:
                     self.notes.add("Uçuş kaynağı art arda 8 kez yanıt vermediği için uçuş taraması bu çalışmada durduruldu")
                     break
         if any(o.provider == "kiwi" for o in offers):
-            self.notes.add("Uçuş fiyatları Kiwi.com'un aracı satış fiyatıdır; havayolunun kendi sitesinde "
-                           "genelde daha ucuzdur (Türk havayollarında fark %30–70'i bulabiliyor)")
+            self.notes.add("Uçuş fiyatları aracı sitelerin (Kiwi.com, Enuygun) fiyatıdır; almadan önce havayolunun "
+                           "kendi sitesine de bak")
         return offers
+
+    def check_prices(self, trip: Trip, queries: list[LegQuery], result: dict, offers: dict[tuple, list[Offer]],
+                     done: set) -> bool:
+        """Öne çıkan seçeneklerin uçuşlarını Enuygun'da canlı sorar ve tekliflere ekler.
+
+        `offers` yerinde güncellenir; `done` bu seyahatte bakılmış sorgulardır. Yeni bir şey sorulduysa True."""
+        if self.checker is None or not self.checker.supports(trip):
+            return False
+        by_leg = {(q.from_place.label, q.to_place.label, q.date.isoformat()): q for q in queries}
+        options = [result["headline"]] if result.get("headline") else []
+        options += [g["options"][0] for g in result["groups"] if g["options"]]
+        changed = False
+        for opt in options:
+            for leg in opt["legs"]:
+                q = by_leg.get((leg["from_label"], leg["to_label"], leg["date"]))
+                if leg["mode"] != "flight" or q is None or q.key in done:
+                    continue
+                if len(done) >= int(self.settings.get("price_check_per_trip", 8)):
+                    return changed
+                done.add(q.key)
+                changed = True
+                self._check_leg(trip, q, offers)
+        return changed
+
+    def _check_leg(self, trip: Trip, q: LegQuery, offers: dict[tuple, list[Offer]]):
+        key = (q.from_place.id, q.to_place.id, q.date.isoformat(), trip.bags, trip.max_stops)
+        if key not in self.checked:
+            found = None
+            if self.checker.consecutive_failures < 2:
+                try:
+                    found = self.checker.search_leg(q.from_place, q.to_place, q.date, trip.bags, trip.max_stops)
+                    self.provider_counts["enuygun"] = self.provider_counts.get("enuygun", 0) + 1
+                    log_result(q, found)
+                except BudgetExceeded:
+                    self.notes.add("Enuygun karşılaştırması için ayrılan sorgu sayısı doldu; kalan uçuşlarda ilk fiyat gösteriliyor")
+                except ProviderError as e:
+                    self._error(trip, q, "enuygun", str(e))
+                    self.notes.add("Bazı uçuşlarda Enuygun ile canlı karşılaştırma yapılamadı")
+            self.checked[key] = found
+        found = self.checked[key]
+        current = offers.get(q.key) or []
+        at = datetime.now(timezone(timedelta(hours=3))).isoformat(timespec="seconds")
+        flights = [o for o in current if o.mode == "flight"]
+        prices = {}
+        for o in flights + (found or []):
+            prices[o.provider] = round(min(o.price, prices.get(o.provider, o.price)), 2)
+        check = {"ok": found is not None, "at": at, "prices": prices}
+        merged = [Offer(**{**o.__dict__, "check": check}) if o.mode == "flight" else o for o in current]
+        offers[q.key] = merged + [Offer(**{**o.__dict__, "check": check}) for o in found or []]
 
     def _train(self, trip: Trip, q: LegQuery) -> list[Offer]:
         """Tren fiyatını uygun bütün kaynaklardan sorar, hepsinin tekliflerini birleştirir."""
