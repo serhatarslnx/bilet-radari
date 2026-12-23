@@ -142,6 +142,7 @@ main { max-width: 760px; margin: 0 auto; padding: 0 18px 24px; }
 .legs li.train { border-left-color: var(--water-4); }
 .legs li.bus { border-left-color: var(--amber); border-left-style: dashed; }
 .legs .ltag { display: inline-block; margin-right: 6px; padding: 0 6px; border: 1px solid var(--ink-2); border-radius: 3px; font-size: 13px; font-weight: 500; color: var(--ink-2); vertical-align: 1px; }
+.legs .ld, .legs .warn, .legs li > a { grid-column: 1 / -1; }
 .legs .alt { grid-column: 1 / -1; margin: 6px 0 2px; font-size: 14px; }
 .legs .alt p { margin: 0 0 4px; color: var(--ink-2); font-size: 13px; }
 .legs .alt a { display: block; padding: 3px 0; }
