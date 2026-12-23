@@ -314,7 +314,7 @@ def main(argv=None):
     ap.add_argument("-v", "--verbose", action="store_true")
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.DEBUG if a.verbose else logging.INFO, format="%(levelname)s %(message)s")
-    for noisy in ("primp", "rquest", "urllib3"):  # her isteği yazan kütüphane kayıtlarını kıs
+    for noisy in ("primp", "rquest", "urllib3", "httpx", "mcp"):  # her isteği yazan kütüphane kayıtlarını kıs
         logging.getLogger(noisy).setLevel(logging.WARNING)
     res = run(Path(a.root), a.trip or None, a.mock, not a.no_notify, a.scheduled, a.changed_only)
     if res is None:
