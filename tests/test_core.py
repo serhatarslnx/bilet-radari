@@ -278,3 +278,31 @@ def test_price_check_merges_and_survives_failure(monkeypatch):
         raise ProviderError("429")
     s, h, n = go(boom)
     assert h["total"] == 2000 and n == 2 and h["legs"][0]["check"]["ok"] is False
+
+
+def test_scrappa_reference_only_and_quota(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from radar import scrappa
+    t = trip()
+    now = datetime(2026, 12, 27, 13, 0, tzinfo=timezone(timedelta(hours=3)))
+    calls = []
+
+    def fake(key, o, d, day, ms, cur):
+        calls.append(day)
+        return [{"price": 5519, "carrier": "Pegasus", "ids": ["PC1"]}, {"price": 5846, "carrier": "AJet", "ids": ["VF3013", "VF109"]}]
+    monkeypatch.setattr(scrappa, "fetch", fake)
+
+    def out(n):
+        legs = [{"mode": "flight", "origin": "ESB", "destination": "BUD", "date": f"2027-03-{i + 1:02d}", "price": 7892,
+                 "note": "VF3013 / VF109, aktarma: SAW"} for i in range(n)]
+        return [{"id": t.id, "headline": {"total": 1, "legs": legs}, "groups": []}]
+    s, store, o = {"currency": "TRY"}, {}, out(20)
+    assert scrappa.stage([t], o, store, s, now, set(), "k") == scrappa.DAILY  # günlük sınır
+    leg = o[0]["headline"]["legs"][0]
+    assert leg["ref"]["same"] == 5846 and leg["ref"]["low"] == 5519 and leg["price"] == 7892 and o[0]["headline"]["total"] == 1
+    assert "ref" not in o[0]["headline"]["legs"][19]
+    assert scrappa.stage([t], out(5), store, s, now + timedelta(hours=5), set(), "k") == 0  # aynı gün tekrar sorulmaz
+    store["used"] = scrappa.MONTHLY
+    assert scrappa.stage([t], out(5), store, s, now + timedelta(days=1), set(), "k") == 0  # aylık sınır
+    assert scrappa.stage([t], out(5), store, s, now + timedelta(days=6), set(), "k") == 5  # yeni ay
+    assert scrappa.stage([t], out(5), {}, s, now, set(), "") == 0  # anahtar yok

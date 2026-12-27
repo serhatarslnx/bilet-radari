@@ -15,6 +15,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import hotels as hotel_mod
+from . import scrappa
 from .config import ROOT, load_json, load_settings, load_trips
 from .models import Trip
 from .notify import build_message, decide, send_all
@@ -185,6 +186,11 @@ def run(root: Path = ROOT, only: str | None = None, mock: bool = False, notify: 
         log.info("Taranacak seyahat yok")
         return None
 
+    ref_store = load_json(root / "data" / "scrappa.json", {})
+    ref_calls = 0 if mock else scrappa.stage(trips, out_trips, ref_store, settings, now, searcher.notes)
+    if ref_calls:
+        searcher.provider_counts["scrappa"] = ref_calls
+
     results = {
         "generated_at": now.isoformat(timespec="seconds"),
         "settings_fingerprint": settings_fp,
@@ -205,6 +211,8 @@ def run(root: Path = ROOT, only: str | None = None, mock: bool = False, notify: 
     # saatlik taramada her saat commit'lendiği için dosyayı sıkıştırılmış yaz
     (root / "data" / "results.json").write_text(json.dumps(results, ensure_ascii=False, separators=(",", ":")), "utf-8")
     (root / "data" / "history.json").write_text(json.dumps(history, ensure_ascii=False, indent=1), "utf-8")
+    if ref_calls:
+        (root / "data" / "scrappa.json").write_text(json.dumps(ref_store, ensure_ascii=False, separators=(",", ":")), "utf-8")
     if hotel_updates or not (root / "data" / "hotels.json").exists():
         hotel_cache["generated_at"] = now.isoformat(timespec="seconds")
         (root / "data" / "hotels.json").write_text(

@@ -451,7 +451,7 @@ function legHtml(l, curr) {
     : l.provider === "kiwi" ? `<span class="ltag">Kiwi fiyatı</span>` : l.provider === "enuygun" ? `<span class="ltag">Enuygun fiyatı</span>` : "";
   return `<li class="${l.mode}${l.provider === "manual" ? " manual" : ""}"><div class="lt">${fmtDate(l.date)} ${fmtDow(l.date)}${esc(times)}</div>
     <div class="lp">${unpriced ? "Fiyat yok" : fmtMoney(l.price, curr)}${eur}</div>
-    <div class="ld">${tag}${esc(bits.join(", "))}</div>${note}${checkHtml(l, curr)}${warn}${scheduleHtml(l)}${altHtml(l)}${link}</li>`;
+    <div class="ld">${tag}${esc(bits.join(", "))}</div>${note}${checkHtml(l, curr)}${refHtml(l, curr)}${warn}${scheduleHtml(l)}${altHtml(l)}${link}</li>`;
 }
 
 const SOURCES = { kiwi: "Kiwi", enuygun: "Enuygun", google: "Google Flights", serpapi: "Google Flights" };
@@ -463,6 +463,16 @@ function checkHtml(l, curr) {
   const p = Object.entries(c.prices).sort((a, b) => a[1] - b[1]).map(([k, v]) => `${SOURCES[k] || k} ${fmtMoney(v, curr)}`);
   if (!c.prices.enuygun) p.push("Enuygun'da uygun uçuş yok");
   return `<div class="ld">O günün en ucuzu: ${esc(p.join(", "))} (${esc(at)})</div>`;
+}
+
+function refHtml(l, curr) {
+  const r = l.ref;
+  if (!r) return "";
+  const at = new Date(r.at).toLocaleString("tr-TR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  const p = [];
+  if (r.same != null) p.push(`bu uçuş ${fmtMoney(r.same, curr)}`);
+  if (r.same == null || r.low < r.same) p.push(`en ucuz ${fmtMoney(r.low, curr)}${r.carrier ? ` ${r.carrier}` : ""}`);
+  return `<div class="ld">Google Flights: ${esc(p.join(", "))}. Valiz ücreti hariç olabilir, toplama katılmaz (${esc(at)})</div>`;
 }
 
 function altHtml(l) {
