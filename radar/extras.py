@@ -51,6 +51,8 @@ def prompt(label: str, days: list[dict]) -> tuple[str, dict]:
         L.append(f"{d['date']} {d.get('theme') or ''}")
         prev = None
         for i in d["items"]:
+            if i["name"] == "Şehre dönüş":
+                prev = f"{label} şehir merkezi"
             if i["kind"] in KINDS:
                 pid = f"p{len(ids)}"
                 ids[pid] = i
@@ -102,7 +104,7 @@ def find_venues(finder, names: list[str], centre, others: list) -> dict[str, lis
         els = finder.overpass(q)
     except PlacesError as e:
         log.warning("mekan doğrulama: %s", e)
-        return {}
+        els = []
     out: dict[str, list[dict]] = {}
     for e in els:
         t, p = e.get("tags") or {}, e.get("center") or e
@@ -113,6 +115,14 @@ def find_venues(finder, names: list[str], centre, others: list) -> dict[str, lis
                 site = t.get("website") or t.get("contact:website") or ""
                 out.setdefault(n, []).append({"lat": round(p["lat"], 5), "lng": round(p["lon"], 5), "osm_hours": t.get("opening_hours", ""),
                                               "url": site if site.startswith("http") else ""})
+    # harita sunucusu yanıt vermediyse ya da ad farklı yazılmışsa tek tek ad araması
+    left = [n for n in names if n not in out][:45]
+    for n in left if hasattr(finder, "nominatim") else []:
+        for c, r in ((centre, 14), *((p, 6) for p in others[:2])):
+            p = finder.nominatim(n, n, c, r)
+            if p:
+                out[n] = [{k: p[k] for k in ("lat", "lng", "osm_hours", "url")}]
+                break
     return out
 
 
@@ -161,6 +171,8 @@ def describe(ai, finder, label: str, days: list[dict], centre, hours_of) -> dict
         pos = (stops[0]["lat"], stops[0]["lng"]) if stops else centre
         trip = any(i["kind"] == "trip" for i in stops)
         for i in d["items"]:
+            if i["name"] == "Şehre dönüş":
+                pos = centre
             if i["kind"] in KINDS:
                 pos = (i["lat"], i["lng"])
             if i["kind"] != "meal" or i["name"] not in MEALS or (trip and i["name"] == "Kahvaltı"):

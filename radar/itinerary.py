@@ -503,8 +503,14 @@ class StayPlanner:
         if want_trip:
             trip_date = choice.get("day_trip_date") if choice.get("day_trip_date") in full_dates else full_dates[len(full_dates) // 2]
             ranked = choice.get("day_trips") or []
-            trip = self._pick_tour(ranked, date.fromisoformat(trip_date)) or self._pick_trip(
-                [r for r in ranked if r.get("id")] or simple_choice(usable, guide, True, False)["day_trips"], date.fromisoformat(trip_date))
+            trip = self._pick_tour(ranked, date.fromisoformat(trip_date))
+            if not trip:
+                # rota sefere uymadıysa önce rotadaki kasabalar tek tek denenir
+                towns = [{"id": f"t{i}", "name_tr": x["name"], "why": r.get("why") or ""} for r in ranked for y in r.get("stops") or []
+                         if (p := self.ids.get(y.get("id"))) for i, x in enumerate(guide["day_trips"]) if km((p["lat"], p["lng"]), (x["lat"], x["lng"])) < 4]
+                towns = list({x["id"]: x for x in reversed(towns)}.values())[::-1]
+                rest = [r for r in ranked if r.get("id")] or simple_choice(usable, guide, True, False)["day_trips"]
+                trip = self._pick_trip(towns + rest, date.fromisoformat(trip_date))
             if not trip:
                 self.notes.append("Günübirlik gidilebilecek, ulaşımı uygun bir yer bulunamadı.")
         outlet = self.ids.get(choice.get("outlet_id")) if want_outlet else None
@@ -549,7 +555,9 @@ class StayPlanner:
             except Exception as e:  # noqa: BLE001 – anlatım gelmezse saatli plan yine işe yarar
                 log.warning("anlatım: %s: %s", type(e).__name__, e)
                 self.notes.append("Gemini gün özetlerini ve mekan önerilerini bu kez veremedi. Biraz sonra \"Planı yenile\" ile tekrar deneyebilirsin.")
-        return {**({"musts": musts} if musts else {}), "label": s["label"], "arrive": s["arrive"], "depart": s["depart"], "hotel": hotel and hotel["name"],
+        # yoğunluk yüzünden yedek modelle ya da eksik kaynakla çıkan plan sonraki taramalarda yeniden denenir
+        rough = bool(self.ai) and (not musts or "lite" in (model or "") or bool(guide["notes"]))
+        return {**({"musts": musts} if musts else {}), **({"rough": True} if rough else {}), "label": s["label"], "arrive": s["arrive"], "depart": s["depart"], "hotel": hotel and hotel["name"],
                 "lat": round(self.base[0], 5), "lng": round(self.base[1], 5), "wikivoyage": guide["title"], "ai": model,
                 "days": out_days, "notes": self.notes}
 
@@ -603,9 +611,12 @@ class StayPlanner:
                 lunch = True
             go = self.router.go(st["pos"], (p["lat"], p["lng"]), st["t"], self.tz)
             if go["min"] > (150 if not n else 100) or (go.get("est") and go["min"] > 25):
+                log.info("rota durağı atlandı: %s, %s dk%s", p["name"], go["min"], " (sefer yok)" if go.get("est") else "")
                 continue  # sefer bulunamadı ya da çok uzun
             if self._try(row, st, p, mk(20) - timedelta(minutes=km((p["lat"], p["lng"]), self.base) * 1.2), day, kind="sight" if n else "trip"):
                 n += 1
+            else:
+                log.info("rota durağı sığmadı ya da kapalı: %s %s", p["name"], st["t"].strftime("%H:%M"))
         if n < 2:
             return None
         if not lunch:
@@ -613,6 +624,7 @@ class StayPlanner:
         ret = self.router.go(st["pos"], self.base, st["t"], self.tz)
         back = st["t"] + timedelta(minutes=ret["min"])
         if ret.get("est") or back > mk(22):
+            log.info("rota dönüşü uygun değil: %s dk, %s", ret["min"], back.strftime("%H:%M"))
             return None
         self._add(row, st["t"], back, "move", "Şehre dönüş", text=ret["how"], link=ret["link"], **path(ret))
         if back <= mk(21, 15):
@@ -621,7 +633,7 @@ class StayPlanner:
         return row
 
     def _pick_trip(self, ranked, day) -> dict | None:
-        for r in ranked[:4]:
+        for r in ranked[:6]:
             p = self._place(r.get("id"), 160)
             if not p or p["km"] < 10:
                 continue
@@ -855,8 +867,18 @@ def stage(requests_: dict, store: dict, trip_ids: set[str], now: datetime, setti
         if time.time() - began > 600:
             break  # kalanlar bir sonraki çalışmada; tarama beklemesin
         h = request_hash(req)
-        if tid not in trip_ids or (plans.get(tid) or {}).get("hash") == h or done >= limit:
+        old = plans.get(tid) or {}
+        if old.get("hash") != h:
+            old = {}
+        tries = old.get("tries", 0)
+        weak = lambda p: sum(1 for s in p.get("stays") or [] if s.get("rough") or s.get("error"))
+        again = bool(old and ai and weak(old) and tries < 4 and now - datetime.fromisoformat(old["at"]) > timedelta(hours=2))
+        if tid not in trip_ids or (old and not again) or done >= limit:
             continue
-        plans[tid] = {"hash": h, "requested_at": req.get("requested_at"), "ai_ready": bool(ai), **make(req, now, ai=ai, **deps)}
+        new = {"hash": h, "requested_at": req.get("requested_at"), "ai_ready": bool(ai), **make(req, now, ai=ai, **deps), "tries": tries + 1}
+        if again and weak(new) >= weak(old):
+            plans[tid] = {**old, "at": new["at"], "tries": tries + 1}
+        else:
+            plans[tid] = new
         done += 1
     return done

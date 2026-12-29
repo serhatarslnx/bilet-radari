@@ -296,13 +296,13 @@ class PlaceFinder:
         if best:
             return best
         for q in dict.fromkeys(x for x in (local, local.split(",")[0], name) if x):
-            p = self._nominatim(q, name, centre, max_km)
+            p = self.nominatim(q, name, centre, max_km)
             if p:
                 return p
         hits = (self._json(WD, {"action": "query", "list": "search", "srsearch": name, "srlimit": 8, "format": "json"}).get("query") or {}).get("search") or []
         return self._best([h["title"] for h in hits], name, centre, max_km)
 
-    def _nominatim(self, q, name, centre, max_km) -> dict | None:
+    def nominatim(self, q, name, centre, max_km) -> dict | None:
         dla = max_km / 111
         dlo = dla / max(0.2, math.cos(math.radians(centre[0])))
         time.sleep(1.1)  # kullanım kuralı: saniyede en çok bir istek
@@ -313,13 +313,13 @@ class PlaceFinder:
         except PlacesError as e:
             log.warning("yer arama: %s", e)
             return None
-        ok = [h for h in hits if h.get("category") in ("tourism", "historic", "amenity", "leisure", "natural", "building", "place", "man_made", "waterway", "boundary")
+        ok = [h for h in hits if h.get("category") in ("tourism", "historic", "amenity", "leisure", "natural", "building", "place", "man_made", "waterway", "boundary", "shop", "landuse")
               or h.get("type") in ("pedestrian", "square", "footway")]
         for h in sorted(ok, key=lambda h: -float(h.get("importance") or 0)):
             pos, t = (float(h["lat"]), float(h["lon"])), h.get("extratags") or {}
             if km(centre, pos) <= max_km:
                 site = t.get("website") or ""
-                return {"kind": "see", "name": name, "qid": t.get("wikidata", "").split(";")[0], "lat": pos[0], "lng": pos[1], "km": round(km(centre, pos), 1),
+                return {"kind": "see", "name": name, "title": h.get("name"), "qid": t.get("wikidata", "").split(";")[0], "lat": pos[0], "lng": pos[1], "km": round(km(centre, pos), 1),
                         "fame": 0, "hours": "", "osm_hours": t.get("opening_hours", ""), "price": "", "url": site if site.startswith("http") else "", "about": ""}
         return None
 
@@ -436,7 +436,11 @@ class PlaceFinder:
                                 "osm_hours": t.get("opening_hours", ""), "url": t.get("website") or t.get("contact:website") or "",
                                 "qid": t.get("wikidata", ""), "about": "", "shop": t.get("shop")})
         except PlacesError as e:
-            notes.append(f"Outlet araması: {e}")
+            p = self.nominatim("outlet", "Outlet", centre, 60) or self.nominatim("outlet center", "Outlet", centre, 60)
+            if p:
+                out.append({**p, "kind": "outlet", "name": p.get("title") or "Outlet", "shop": "mall"})
+            else:
+                notes.append(f"Outlet araması: {e}")
         for x in out:
             x["km"] = round(km(centre, (x["lat"], x["lng"])), 1)
         keep: list[dict] = []
