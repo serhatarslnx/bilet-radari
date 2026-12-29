@@ -22,7 +22,7 @@ class Finder:
                 "day_trips": [spot(90, name="Uzak", km=60, lat=48.0)] if trip else [],
                 "outlets": [spot(95, kind="outlet", name="Outlet", osm_hours="Mo-Su 10:00-20:00")] if outlet and self.o else []}
 
-    def resolve(self, name, centre, max_km):
+    def resolve(self, name, centre, max_km, local=""):
         return spot(70, name=name) if name == "Parliament" else None
 
     def town(self, title, pos):
@@ -86,7 +86,7 @@ def test_ai_choice_is_verified():
     class AI:
         used = "gemini-x"
 
-        def ask(self, prompt):
+        def ask(self, prompt, schema=None):
             assert "Budapeşte" in prompt and "Otel" not in prompt  # otel adı dışarı gönderilmez
 
             def it(i):
@@ -167,7 +167,7 @@ def test_airport_transfer_uses_route():
 
 def test_tour_descriptions_and_venues():
     class F(Finder):
-        def resolve(self, name, centre, max_km):
+        def resolve(self, name, centre, max_km, local=""):
             pos = {"Bazilika": 47.79, "Kale": 47.785}.get(name)
             return spot(200 + len(name), name=name, lat=pos, km=33) if pos else None
 

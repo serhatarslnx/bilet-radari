@@ -47,6 +47,7 @@ def prompt(label: str, days: list[dict]) -> tuple[str, dict]:
     L = [f"{label} için gezi planı hazır. Şimdi gezgine Türkçe anlat. Tüm metinler doğal ve akıcı Türkçe olsun.", "", "PLAN:"]
     for d in days:
         stops = [i for i in d["items"] if i["kind"] in KINDS]
+        trip = any(i["kind"] == "trip" for i in stops)
         L.append(f"{d['date']} {d.get('theme') or ''}")
         prev = None
         for i in d["items"]:
@@ -56,7 +57,7 @@ def prompt(label: str, days: list[dict]) -> tuple[str, dict]:
                 prev = i["name"]
                 known = f" | kaynaktaki ücret: {i['price'][:120]}" if i.get("price") else ""
                 L.append(f"  {pid} | {i['a']}–{i['b']} ({_mins(i)} dk) | {i.get('orig') or i['name']}{known}")
-            elif i["kind"] == "meal" and i["name"] in MEALS:
+            elif i["kind"] == "meal" and i["name"] in MEALS and not (trip and i["name"] == "Kahvaltı"):
                 near = prev or (stops[0].get("orig") or stops[0]["name"] if stops else label)
                 L.append(f"  {MEALS[i['name']]} | {i['a']} | yakınında: {near}")
     L += ["", "İSTENENLER:",
@@ -64,7 +65,7 @@ def prompt(label: str, days: list[dict]) -> tuple[str, dict]:
           "- breakfast, lunch, dinner: o gün planda o öğün varsa, yazılan yerin yürüme mesafesinde 3'er mekan. Yoksa boş liste. Yerel, sevilen, hâlâ açık olduğundan emin olduğun gerçek mekanlar; zincir ve turist tuzağı olmasın.",
           "  Bir mekanı bütün planda yalnız bir kez öner. name: tabeladaki özgün adı, eksiz. area: semt ya da şehir. order: orada ne yenir. why: neden orası, tek cümle. price: kişi başı yaklaşık tutar, yerel para birimiyle.",
           "- places: her p kimliği için name_tr: Türkçe adı (yerleşik karşılığı yoksa anlaşılır çevirisi, özel ad korunur); why: neden gidiyoruz, 1–2 cümle; see: orada tam olarak ne göreceğiz, neye dikkat edelim, 2–3 cümle.",
-          "  price: yetişkin girişi, yerel para birimiyle (\"3.000 HUF\" gibi) ya da \"Ücretsiz\"; dışarıdan geziliyorsa bunu belirt (\"Dışarısı ücretsiz, içerisi 3.000 HUF\"). Emin değilsen \"Bilinmiyor\". price_eur: planda gerekecek yetişkin girişi avro olarak, ücretsiz ya da yalnız dışarısı geziliyorsa 0, bilinmiyorsa -1.",
+          "  price: yetişkin girişi, yerel para birimiyle (\"3.000 HUF\" gibi) ya da \"Ücretsiz\"; dışarıdan geziliyorsa bunu belirt (\"Dışarısı ücretsiz, içerisi 3.000 HUF\"). Emin değilsen \"Bilinmiyor\". price_eur: planda gerekecek yetişkin girişi avro olarak, ücretsizse 0, bilinmiyorsa -1. Süresi kısa olan ya da akşam geç saatte gezilen yer dışarıdan geziliyor demektir, onlara 0 yaz. AB vatandaşı olmayan yetişkin ücretini esas al.",
           "  booking: önceden bilet gerekiyorsa tek kısa cümle, gerekmiyorsa boş.",
           "- must_do: bu şehre gelip yapmadan dönülmemesi gereken 5–7 deneyim (yalnız yer adı değil, deneyim).",
           "- must_eat: yemeden dönülmemesi gereken 5–7 yerel yemek ve tatlı; must_drink: içmeden dönülmemesi gereken 3–5 içecek, alkolsüz seçenek de olsun. what: nedir, tek cümle; domuz eti içeriyorsa belirt. where: bunu iyi yapan 1–2 gerçek mekanın özgün adı.",
@@ -158,10 +159,11 @@ def describe(ai, finder, label: str, days: list[dict], centre, hours_of) -> dict
             d["summary"] = c["summary"].strip()
         stops = [i for i in d["items"] if i["kind"] in KINDS]
         pos = (stops[0]["lat"], stops[0]["lng"]) if stops else centre
+        trip = any(i["kind"] == "trip" for i in stops)
         for i in d["items"]:
             if i["kind"] in KINDS:
                 pos = (i["lat"], i["lng"])
-            if i["kind"] != "meal" or i["name"] not in MEALS:
+            if i["kind"] != "meal" or i["name"] not in MEALS or (trip and i["name"] == "Kahvaltı"):
                 continue
             good, loose = [], []
             for v in c.get(MEALS[i["name"]]) or []:
@@ -173,11 +175,14 @@ def describe(ai, finder, label: str, days: list[dict], centre, hours_of) -> dict
                 if not hit:
                     loose.append(row)
                     continue
-                if hours_of(hit, date.fromisoformat(d["date"])) == []:
-                    continue  # o gün kapalı
+                hrs = hours_of(hit, date.fromisoformat(d["date"]))
+                t = int(i["a"][:2]) * 60 + int(i["a"][3:])
+                if hrs is not None and not any(o <= t + 20 and c >= t + 45 for o, c in hrs):
+                    continue  # o saatte kapalı
                 row.update({k: x for k, x in hit.items() if x}, ok=True, walk=max(1, round(km(pos, (hit["lat"], hit["lng"])) * 1300 / 77)))
                 good.append(row)
             good.sort(key=lambda v: v["walk"] > 20)
+            good = [v for v in good if v["walk"] <= 30] or good[:1]
             pick = (good + loose)[:3 if len(good) >= 3 else max(2, len(good))]
             used |= {norm(v["name"]) for v in pick}
             if pick:

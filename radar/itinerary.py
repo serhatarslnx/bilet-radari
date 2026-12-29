@@ -278,12 +278,14 @@ SCHEMA = {
         "days": {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {
             "date": {"type": "STRING"}, "theme": {"type": "STRING"}, "food": {"type": "STRING"},
             "items": {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {
-                "id": {"type": "STRING"}, "name_tr": {"type": "STRING"}, "minutes": {"type": "INTEGER"}, "tip": {"type": "STRING"}},
-                "required": ["id", "name_tr", "minutes", "tip"]}}}, "required": ["date", "theme", "items", "food"]}},
-        "backup": {"type": "ARRAY", "items": {"type": "STRING"}},
+                "id": {"type": "STRING"}, "name_tr": {"type": "STRING"}, "minutes": {"type": "INTEGER"}, "tip": {"type": "STRING"}, "hours": {"type": "STRING"}},
+                "required": ["id", "name_tr", "minutes", "tip", "hours"]}}}, "required": ["date", "theme", "items", "food"]}},
+        "backup": {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {
+            "id": {"type": "STRING"}, "minutes": {"type": "INTEGER"}, "hours": {"type": "STRING"}}, "required": ["id", "minutes", "hours"]}},
         "day_trips": {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {
             "title": {"type": "STRING"}, "why": {"type": "STRING"}, "stops": {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {
-                "id": {"type": "STRING"}, "name_tr": {"type": "STRING"}, "minutes": {"type": "INTEGER"}}, "required": ["id", "name_tr", "minutes"]}}},
+                "id": {"type": "STRING"}, "name_tr": {"type": "STRING"}, "local": {"type": "STRING"}, "minutes": {"type": "INTEGER"}, "hours": {"type": "STRING"}},
+                "required": ["id", "name_tr", "local", "minutes", "hours"]}}},
             "required": ["title", "why", "stops"]}},
         "day_trip_date": {"type": "STRING"}, "outlet_id": {"type": "STRING"}, "outlet_date": {"type": "STRING"}},
     "required": ["days", "backup", "day_trips", "day_trip_date", "outlet_id", "outlet_date"]}
@@ -363,12 +365,14 @@ def prompt_for(label: str, days: list[dict], guide: dict, trip_day: bool, outlet
           "- Tam güne 6–8 yer, yarım güne süresine göre daha az. minutes: gerçekçi gezme süresi (dış görünüş 15–25, müze 75–120).",
           "- Akşam saatleri için manzara, meydan, köprü gibi geç saatte gezilebilen yerleri sona koy.",
           "- tip: tek kısa cümle, işe yarar bilgi. theme: günün kısa başlığı. food: o gün bölgede denenecek yerel yemek (mekan adı verme).",
-          "- backup: zaman kalırsa eklenecek 8–12 yerin kimlikleri."]
+          "- hours: o mevsimdeki ziyaret saatleri, OpenStreetMap opening_hours biçiminde (\"Tu-Su 10:00-18:00\" gibi); her saat gezilen açık alan \"24/7\". Bilmiyorsan boş bırak.",
+          "- Uzun süreli tadilatta ya da kapalı olduğunu bildiğin yeri alma. Aynı türden iki hamamı ya da benzer iki müzeyi aynı güne koyma.",
+          "- backup: zaman kalırsa eklenecek 8–12 yer; bir kısmı akşam da gezilebilen açık alan olsun."]
     L.append("- day_trips: şehrin çevresinde günübirlik en değerli 3 rotayı sırala. Başka bir büyük şehir ya da ülke değil, çevredeki turistik bölge olsun: "
              "tarihi kasaba, kale, manastır, saray, doğa. Aynı yöndeki 2–3 yerleşim tek rotada birleşebilir (Budapeşte için Estergon, Vişegrad ve Szentendre gibi). "
              "Toplu taşımayla gidilebilsin, ilk yere yol en çok 1,5–2 saat olsun. title: rotanın kısa Türkçe adı. why: neden bu rota, 1–2 cümle. "
              "stops: gezilecek somut yerler (kasabanın kendisi değil; bazilika, kale, meydan, müze), geziş sırasıyla 4–7 tane. id olarak \"new:İngilizce adı\" yaz; "
-             "ad tek başına aranınca bulunacak kadar açık olsun (\"new:Esztergom Basilica\" gibi). minutes: gezme süresi. "
+             "ad tek başına aranınca bulunacak kadar açık olsun (\"new:Esztergom Basilica\" gibi). local: yerel dildeki resmi adı ve kasabası (\"Fellegvár, Visegrád\" gibi). minutes: gezme süresi. "
              "day_trip_date: rotadaki yerlerin açık olduğu en uygun tam gün. O güne başka yer koyma."
              if trip_day else "- Günübirlik gezi yok: day_trips boş, day_trip_date \"\".")
     L.append("- outlet_id ve outlet_date: yarım günlük outlet için en iyi seçenek ve gün; günübirlik gezi gününe koyma, o güne yarım günlük yer koy."
@@ -379,7 +383,7 @@ def prompt_for(label: str, days: list[dict], guide: dict, trip_day: bool, outlet
 def simple_choice(days: list[dict], guide: dict, trip_day: bool, outlet: bool) -> dict:
     """Gemini yokken: en bilinen yerler, her gün birbirine yakın olanlar bir arada."""
     # çevre kasabalar uzaktaki büyük şehirlerin önüne geçsin
-    near = sorted(range(len(guide["day_trips"])), key=lambda i: -guide["day_trips"][i].get("fame", 0) / (1 + (guide["day_trips"][i]["km"] / 35) ** 2))
+    near = sorted(range(len(guide["day_trips"])), key=lambda i: (guide["day_trips"][i]["km"] > 75, -guide["day_trips"][i].get("fame", 0)))
     pool = [(f"s{i}", x) for i, x in enumerate(guide["sights"]) if x["fame"] >= 5 or i < 25]
     full = [d for d in days if d["full"]]
     trip_date = full[len(full) // 2]["date"].isoformat() if trip_day and full else ""
@@ -398,7 +402,7 @@ def simple_choice(days: list[dict], guide: dict, trip_day: bool, outlet: bool) -
             got.append(pool.pop(k))
         out.append({"date": d["date"].isoformat(), "theme": "", "food": "",
                     "items": [{"id": i, "name_tr": x["name"], "minutes": 60 if "useum" in x["name"] or "allery" in x["name"] else 40, "tip": ""} for i, x in got]})
-    return {"days": out, "backup": [i for i, _ in pool[:12]], "day_trip_date": trip_date,
+    return {"days": out, "backup": [{"id": i} for i, _ in pool[:12]], "day_trip_date": trip_date,
             "day_trips": [{"id": f"t{i}", "name_tr": guide["day_trips"][i]["name"], "why": ""} for i in near[:4]],
             "outlet_id": "o0" if guide["outlets"] else "", "outlet_date": out_date}
 
@@ -480,7 +484,7 @@ class StayPlanner:
             choice = simple_choice(usable, guide, want_trip, want_outlet)
         self.ids = {f"{p}{i}": x for p, l in (("s", guide["sights"]), ("t", guide["day_trips"]), ("o", guide["outlets"])) for i, x in enumerate(l)}
         self.used: set = set()
-        self.pool = [p for p in (self._place(i, 16) for i in choice.get("backup") or []) if p]
+        self.pool = [self._timed(p, x) for x in choice.get("backup") or [] if (p := self._place(x.get("id"), 16))]
         by_date = {d.get("date"): d for d in choice.get("days") or []}
 
         full_dates = [d["date"].isoformat() for d in full]
@@ -519,7 +523,7 @@ class StayPlanner:
                     for it in c.get("items") or []:
                         p = self._place(it.get("id"), 25)
                         if p:
-                            wanted.append({**p, "name_tr": it.get("name_tr") or p["name"], "tip": it.get("tip") or "",
+                            wanted.append({**self._timed(p, it), "name_tr": it.get("name_tr") or p["name"], "tip": it.get("tip") or "",
                                            "minutes": max(10, min(int(it.get("minutes") or 45), 240))})
                     self._city_day(row, d, wanted, outlet if iso == out_date else None)
             if d["date"] == marks["leave"].date():
@@ -539,7 +543,12 @@ class StayPlanner:
                 "days": out_days, "notes": self.notes}
 
     # ---- seçim
-    def _place(self, pid, max_km) -> dict | None:
+    @staticmethod
+    def _timed(p, x) -> dict:
+        """Gemini'nin verdiği süre ve saat; saat yalnızca kaynaklarda saat yoksa kullanılır."""
+        return {**p, "ai_hours": (x.get("hours") or "")[:80], "minutes": max(10, min(int(x.get("minutes") or p.get("minutes") or 45), 240))}
+
+    def _place(self, pid, max_km, local="") -> dict | None:
         if not pid:
             return None
         if pid in self.ids:
@@ -547,7 +556,7 @@ class StayPlanner:
         if str(pid).startswith("new:"):
             name = str(pid)[4:].strip()
             try:
-                p = self.finder.resolve(name, self.centre, max_km) if name else None
+                p = self.finder.resolve(name, self.centre, max_km, local) if name else None
             except PlacesError:
                 p = None
             if not p:
@@ -561,8 +570,8 @@ class StayPlanner:
     def _pick_tour(self, ranked, day) -> dict | None:
         """Çevre rotası: durakları sırayla gerçek seferlerle dener, en az iki yer sığan ilk rotayı alır."""
         for r in ranked[:3]:
-            stops = [{**p, "name_tr": x.get("name_tr") or p["name"], "minutes": max(15, min(int(x.get("minutes") or 45), 180))}
-                     for x in (r.get("stops") or [])[:7] if (p := self._place(x.get("id"), 110))]
+            stops = [{**self._timed(p, x), "name_tr": x.get("name_tr") or p["name"]}
+                     for x in (r.get("stops") or [])[:7] if (p := self._place(x.get("id"), 110, x.get("local") or ""))]
             if len(stops) < 2 or max(p["km"] for p in stops) < 8:
                 continue
             before, self.used = self.used, set(self.used)
@@ -683,7 +692,9 @@ class StayPlanner:
         """p'yi şimdiki konumdan sonraya koyar; kapalıysa ya da sığmıyorsa False."""
         if _key(p) in self.used:
             return False
-        hrs = hours_of(p, day)
+        hrs = known = hours_of(p, day)
+        if hrs is None and p.get("ai_hours"):
+            hrs = open_hours(p["ai_hours"], day)
         if hrs == []:
             return False
         go = self.router.go(st["pos"], (p["lat"], p["lng"]), st["t"], self.tz)
@@ -709,7 +720,7 @@ class StayPlanner:
         self.used.add(_key(p))
         hours = p.get("osm_hours") or p.get("hours")
         self._add(row, a, b, kind, p.get("name_tr") or p["name"], orig=p["name"] if p.get("name_tr") and p["name_tr"] != p["name"] else None,
-                  text=p.get("tip"), hours=hours, unsure=hrs is None and bool(hours), price=p.get("price"), url=p.get("url"), lat=round(p["lat"], 5), lng=round(p["lng"], 5))
+                  text=p.get("tip"), hours=hours, unsure=known is None and bool(hours), price=p.get("price"), url=p.get("url"), lat=round(p["lat"], 5), lng=round(p["lng"], 5))
         st["t"], st["pos"] = b, (p["lat"], p["lng"])
         return True
 
