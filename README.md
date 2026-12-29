@@ -156,10 +156,13 @@ RegioJet zaman aşımına uğrarsa kısa bir beklemeyle bir kez daha denenir.
 
 Her seyahatte üç bölüm ayrı ayrı açılıp kapatılabilir; en az biri seçili olmalı. Yolculuk kapalıysa uçuş aranmaz, varış günü ve konaklama süreleri esas alınır.
 
+**Konaklama haritası** önerilen otelleri fiyatlarıyla, havalimanından şehre giden hatları da tek tek gösterir (`radar/airport_lines.py`, `data/transit.json`, 21 günde bir yenilenir). Süre ve sıklık Transitous'tan gelir; orada o şehir yoksa OpenStreetMap güzergahları kullanılır ve sıklık yazılmaz. Özel servis otobüsleri kaynaklarda olmayabilir.
+
 **Gezi planı** hiçbir şehri önceden bilmez, istek anında hazırlar:
 
 - Yerler ve açılış saatleri: Wikivoyage, Wikidata, OpenStreetMap. Ulaşım: Transitous. Hepsi ücretsiz ve anahtarsız.
 - `GEMINI_KEY` gizli değeri varsa yerleri Gemini seçer ve günlere dağıtır. Önerdiği yer kaynaklarda doğrulanamazsa plana girmez. Anahtar yoksa yerler bilinirlik sırasına göre seçilir. Gemini'ye otel adı gönderilmez.
 - 3 günden uzun kalışta yarım gün outlet, en az iki tam gün varsa bir gün günübirlik gezi eklenir.
 - İstekler `config/plans.json`, hazır planlar `data/plans.json` dosyasındadır.
+- Seçtiğin otel gezi haritasında her adımda görünür kalır.
 - Her günün haritası uygulama içindedir (Leaflet, OpenStreetMap): numaralı duraklar, gerçek yürüyüş ve toplu taşıma çizgileri, hangi durakta binilip inileceği. Leaflet `docs/vendor` altında depoda durur.

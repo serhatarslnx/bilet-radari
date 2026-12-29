@@ -392,7 +392,6 @@ nav.tabs a[aria-current=page] { color: var(--magenta); font-weight: 600; }
 
 /* otel haritası */
 .pin.k-centre { background: var(--white); color: var(--ink); border-color: var(--ink); }
-.pin.new { background: var(--magenta); }
 .hpin-w { overflow: visible; }
 .hpin { position: absolute; transform: translate(-50%, -50%); padding: 3px 7px; border-radius: 12px; border: 1.5px solid #fff; background: var(--ink); color: #fff; font: 600 13px/1.2 var(--font-num); white-space: nowrap; box-shadow: 0 0 0 1px var(--ink); }
 .hpin::after { content: ""; position: absolute; inset: -8px -4px; }
@@ -413,3 +412,6 @@ nav.tabs a[aria-current=page] { color: var(--magenta); font-weight: 600; }
 .alines button[aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--ink); }
 .alines .ab { flex: none; min-width: 58px; max-width: 45%; }
 .hl span:not(.lbadge) { display: block; padding-top: 3px; }
+.far .hpin { width: 12px; height: 12px; padding: 0; font-size: 0; }
+.far .hpin.mine, .far .hpin.on { width: 18px; height: 18px; font-size: 0; }
+.far .hpin::after { inset: -6px; }

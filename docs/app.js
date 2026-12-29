@@ -765,6 +765,9 @@ async function drawPlanMap(t) {
   let L = null;
   const groups = [];
   let map = null, all = null;
+  // Haritada her zaman görünen otel: şu an seçili olan; seçim yoksa planın yapıldığı otel.
+  const cur = planStays(t, S.results?.trips?.find((x) => x.id === t.id)).find((x) => x.label === s.label)?.hotel;
+  const mine = cur?.lat ? cur : { name: s.hotel || "Şehir merkezi", lat: s.lat, lng: s.lng };
   const select = (k, pan = true) => {
     panel.innerHTML = stepHtml(steps, k);
     $$("[data-pstep]", panel).forEach((b) => (b.onclick = () => select(Number(b.dataset.pstep))));
@@ -778,7 +781,7 @@ async function drawPlanMap(t) {
     });
     let b = k < 0 ? all : groups[k].bounds;
     // Otel adıma yakınsa kadraja alınır; günübirlik gezi gibi uzak adımlarda harita gereksiz küçülmesin.
-    if (k >= 0 && s.lat && b.isValid() && !steps[k].far && L.latLng(s.lat, s.lng).distanceTo(b.getCenter()) < 9000) b = L.latLngBounds(b.getSouthWest(), b.getNorthEast()).extend([s.lat, s.lng]);
+    if (k >= 0 && mine.lat && b.isValid() && !steps[k].far && L.latLng(mine.lat, mine.lng).distanceTo(b.getCenter()) < 9000) b = L.latLngBounds(b.getSouthWest(), b.getNorthEast()).extend([mine.lat, mine.lng]);
     if (pan && b.isValid()) map.fitBounds(b, { padding: [34, 34], maxZoom: 16, animate: !matchMedia("(prefers-reduced-motion: reduce)").matches });
   };
   select(-1, false);
@@ -816,11 +819,12 @@ async function drawPlanMap(t) {
     groups.push(g);
   });
   // Otel her adımda görünür kalır: soluklaştırılmaz ve en üstte durur.
-  const hotelPin = (pos, name, cls = "") => L.marker(pos, { icon: L.divIcon({ className: "", html: `<i class="pin k-hotel ${cls}">H</i>`, iconSize: [30, 30], iconAnchor: [15, 15] }), title: name, alt: name, zIndexOffset: 2000 }).addTo(map)
+  const hotelPin = (pos, name) => L.marker(pos, { icon: L.divIcon({ className: "", html: `<i class="pin k-hotel">H</i>`, iconSize: [30, 30], iconAnchor: [15, 15] }), title: name, alt: name, zIndexOffset: 2000 }).addTo(map)
     .bindTooltip(esc(name), { permanent: true, direction: "bottom", offset: [0, 13], className: "hname" });
-  if (s.lat) hotelPin([s.lat, s.lng], s.hotel || "Şehir merkezi");
-  const now = planStays(t, S.results?.trips?.find((x) => x.id === t.id)).find((x) => x.label === s.label)?.hotel;
-  if (now?.lat && now.name !== s.hotel) { hotelPin([now.lat, now.lng], `${now.name} (yeni seçim)`, "new"); all.extend([now.lat, now.lng]); }
+  if (mine.lat) { hotelPin([mine.lat, mine.lng], mine.name); all.extend([mine.lat, mine.lng]); }
+  // Plan başka bir otele (ya da merkeze) göre yapıldıysa çizgiler oradan başlar; o nokta da küçük bir işaretle kalır.
+  if (s.lat && mine.name !== (s.hotel || "Şehir merkezi")) L.marker([s.lat, s.lng], { icon: L.divIcon({ className: "", html: `<i class="pin k-centre">${s.hotel ? "H" : "★"}</i>`, iconSize: [30, 30], iconAnchor: [15, 15] }), title: s.hotel || "Şehir merkezi", alt: s.hotel || "Şehir merkezi" }).addTo(map)
+    .bindTooltip(esc(s.hotel ? `Planın eski oteli: ${s.hotel}` : "Plan şehir merkezine göre yapılmış"));
   if (s.lat) all.extend([s.lat, s.lng]);
   if (steps.every((x) => x.far)) groups.forEach((g) => all.extend(g.bounds));
   select(-1);
@@ -898,14 +902,16 @@ function hotelHtml(h, nights, rate, key, lines = [], no = 0) {
 }
 
 /* ---------- otel haritası ve havalimanı hatları ---------- */
-const LINE_COLORS = ["#1d5fa8", "#c2410c", "#1f7a5c", "#8b2fa0", "#8a5a00", "#b3123f", "#0e7490"];
-// Hattın kendi rengi kullanılır; iki hattın rengi aynıysa ayırt edilsin diye ikincisine başka renk verilir.
+const LINE_COLORS = ["#c2410c", "#8b2fa0", "#1f7a5c", "#1d5fa8", "#8a5a00", "#b3123f", "#0e7490"];
+const rgbGap = (a, b) => Math.hypot(...[16, 8, 0].map((k) => ((parseInt(a.slice(1), 16) >> k) & 255) - ((parseInt(b.slice(1), 16) >> k) & 255)));
+// Hattın kendi rengi kullanılır; iki hattın rengi birbirine yakınsa ayırt edilsin diye ikincisine başka renk verilir.
 function airLines(s) {
   const c = S.transit?.cities?.[s.air];
   const used = [];
   return (c?.lines || []).map((l) => {
     let col = l.c && !pale(l.c) ? l.c.toLowerCase() : null;
-    if (!col || used.includes(col)) col = LINE_COLORS.find((x) => !used.includes(x)) || "#6b3fa0";
+    const free = (x) => used.every((u) => rgbGap(u, x) > 60);
+    if (!col || !free(col)) col = LINE_COLORS.find((x) => free(x) && (!l.then || rgbGap(x, lineColor(l.then)) > 60)) || "#6b3fa0";
     used.push(col);
     return { ...l, col };
   });
@@ -1017,6 +1023,9 @@ async function drawHotelMap(t, r) {
   }
   $$("[data-aline]").forEach((b) => (b.onclick = () => { pickLine(Number(b.dataset.aline)); box.scrollIntoView({ behavior: still ? "auto" : "smooth", block: "nearest" }); }));
   box.repaint = paint;
+  // Uzaktan bakınca fiyat etiketleri üst üste biner; o ölçekte oteller nokta olur.
+  const size = () => box.classList.toggle("far", map.getZoom() < 12);
+  map.on("zoomend", size); size();
   fit(home);
   const i = hotels.findIndex((h) => h.name === pickName(s.key) && h.lat);
   if (i >= 0) show(i); else paint();
