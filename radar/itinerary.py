@@ -25,7 +25,7 @@ from . import extras
 from .places import PlaceFinder, PlacesError, km
 from .providers.base import log
 
-VERSION = 6
+VERSION = 7
 DAY_START, DAY_END = (9, 0), (21, 30)
 FLIGHT_EXIT, FLIGHT_EARLY = 60, 150  # inişten çıkışa, kalkıştan önce havalimanında (dk)
 TRAIN_EXIT, TRAIN_EARLY = 15, 30
@@ -239,9 +239,13 @@ class Router:
             when = datetime.combine(ref, when.time())
             self.used_reference = True
         local = when.replace(tzinfo=ZoneInfo(tz or "Europe/Berlin"))
-        j = self._get({"fromPlace": f"{a[0]},{a[1]}", "toPlace": f"{b[0]},{b[1]}", "numItineraries": 3,
-                       **({"arriveBy": "true"} if arrive_by else {}),
-                       "time": local.astimezone(ZoneInfo("UTC")).strftime("%Y-%m-%dT%H:%M:%SZ")})
+        q = {"fromPlace": f"{a[0]},{a[1]}", "toPlace": f"{b[0]},{b[1]}", "numItineraries": 3,
+             **({"arriveBy": "true"} if arrive_by else {}),
+             "time": local.astimezone(ZoneInfo("UTC")).strftime("%Y-%m-%dT%H:%M:%SZ")}
+        j = self._get(q)
+        if j is not None and not j.get("itineraries") and km(a, b) > 6:
+            # tepedeki kale gibi yerlerde durak uzakta kalıyor: daha uzun yürüyüşle bir kez daha
+            j = self._get({**q, "maxPreTransitTime": 3000, "maxPostTransitTime": 3000})
         best = None
         for it in (j or {}).get("itineraries") or []:
             try:

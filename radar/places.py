@@ -20,7 +20,7 @@ from .providers.base import log
 UA = "bilet-radari/1.0 (kisisel kullanim; https://github.com/serhatarslnx/bilet-radari)"
 WD = "https://www.wikidata.org/w/api.php"
 WV = "https://en.wikivoyage.org/w/api.php"
-OVERPASS = ("https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter")
+OVERPASS = ("https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter", "https://overpass.private.coffee/api/interpreter")
 LISTING = re.compile(r"\{\{\s*(see|do|buy|listing)\s*\|", re.I)
 
 
@@ -436,11 +436,7 @@ class PlaceFinder:
                                 "osm_hours": t.get("opening_hours", ""), "url": t.get("website") or t.get("contact:website") or "",
                                 "qid": t.get("wikidata", ""), "about": "", "shop": t.get("shop")})
         except PlacesError as e:
-            p = self.nominatim("outlet", "Outlet", centre, 60) or self.nominatim("outlet center", "Outlet", centre, 60)
-            if p:
-                out.append({**p, "kind": "outlet", "name": p.get("title") or "Outlet", "shop": "mall"})
-            else:
-                notes.append(f"Outlet araması: {e}")
+            notes.append(f"Outlet araması: {e}")
         for x in out:
             x["km"] = round(km(centre, (x["lat"], x["lng"])), 1)
         keep: list[dict] = []
