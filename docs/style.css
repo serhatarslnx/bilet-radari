@@ -415,3 +415,17 @@ nav.tabs a[aria-current=page] { color: var(--magenta); font-weight: 600; }
 .far .hpin { width: 12px; height: 12px; padding: 0; font-size: 0; }
 .far .hpin.mine, .far .hpin.on { width: 18px; height: 18px; font-size: 0; }
 .far .hpin::after { inset: -6px; }
+
+/* gün anlatımı, mekanlar */
+.dsum { margin: 0 0 6px; }
+.dcost { margin: 0 0 10px; color: var(--ink-2); font-size: 15px; }
+.gday { margin: 6px 0; font-weight: 600; }
+.gday a { display: inline-block; padding: 10px 0; }
+.meals h4, .musts summary { margin: 18px 0 2px; font-size: 18px; }
+.meals h5, .musts h5 { margin: 14px 0 2px; font: 600 16px/1.3 var(--font); color: var(--ink-2); }
+.venues, .musts ul { list-style: none; margin: 0; padding: 0; }
+.venues li, .musts li { padding: 8px 0; }
+.venues li + li, .musts li + li { border-top: 1px solid var(--grid); }
+.venues .vp { color: var(--ink-2); font: 600 14px/1.3 var(--font-num); white-space: nowrap; }
+.venues .ld, .musts .ld { font-size: 14px; color: var(--ink-2); }
+.musts summary { cursor: pointer; padding: 6px 0; }

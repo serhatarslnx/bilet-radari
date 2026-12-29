@@ -642,14 +642,53 @@ function planStays(t, r) {
 const planBody = (stays) => stays.map(({ key, needA, needD, ...s }) => s);
 const KIND = { arrive: "Varış", move: "Ulaşım", hotel: "Konaklama", sight: "", meal: "Yemek", free: "Mola", outlet: "Outlet", trip: "Günübirlik", depart: "Dönüş" };
 
+// "Tu-Su 10:00-18:00" gibi saatleri Türkçe gösterir.
+const DAY_TR = { mo: "Pzt", tu: "Sal", we: "Çar", th: "Per", fr: "Cum", sa: "Cmt", su: "Paz" };
+const trHours = (h) => String(h).replace(/24\/7/g, "her zaman").replace(/\b(mo|tu|we|th|fr|sa|su)(n|e|es|esday|day|d|dnesday|nesday|u|ur|urs|ursday|rsday|i|t|turday|urday)?s?\b\.?/gi, (m, d) => DAY_TR[d.toLowerCase()])
+  .replace(/,?\s*\bPH\b(\s*off)?/g, (m, off) => (off ? " (resmi tatilde kapalı)" : "")).replace(/\boff\b|\bclosed\b/gi, "kapalı").replace(/\bdaily\b/gi, "her gün").replace(/;\s*/g, "; ").replace(/-/g, "–");
+const gmPlace = (name, area, x) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([name, area].filter(Boolean).join(", ") || `${x.lat},${x.lng}`)}`;
+const outLink = (href, text) => `<a href="${esc(href)}" target="_blank" rel="noopener">${text}</a>`;
+
+function venuesHtml(m, city) {
+  return `<ul class="venues">${m.venues.map((v) => `<li><b>${outLink(gmPlace(v.name, v.area && v.area !== city ? `${v.area}, ${city}` : city, v), esc(v.name))}</b>${v.price ? ` <span class="vp">≈ ${esc(v.price)}</span>` : ""}
+    <div>${[v.order, v.why].filter(Boolean).map(esc).join(". ")}</div>
+    <div class="ld">${[v.area && esc(v.area), v.walk && `${v.walk} dk yürüme`, v.osm_hours && `Açık: ${esc(trHours(v.osm_hours))}`, !v.ok && "Konumu doğrulanamadı, gitmeden Google'da bak"].filter(Boolean).join(". ")}</div></li>`).join("")}</ul>`;
+}
+const mealsOf = (d) => d.items.filter((x) => x.kind === "meal" && x.venues?.length);
+
+function mustsHtml(m, city) {
+  if (!m) return "";
+  const where = (x) => x.where?.length ? `<div class="ld">Nerede: ${x.where.map((w) => outLink(gmPlace(w.name, city, w), esc(w.name)) + (w.ok ? "" : " (doğrulanamadı)")).join(", ")}</div>` : "";
+  const list = (title, rows, f) => rows?.length ? `<h5>${title}</h5><ul>${rows.map((x) => `<li><b>${esc(x.name)}</b><div>${esc(x[f] || "")}</div>${where(x)}</li>`).join("")}</ul>` : "";
+  return `<details class="musts" open><summary><b>${esc(city)}: bunlar olmadan dönme</b></summary>${list("Mutlaka yap", m.do, "why")}${list("Yemeden dönme", m.eat, "what")}${list("İçmeden dönme", m.drink, "what")}</details>`;
+}
+
+// Günün giriş ücretleri: avro toplamı ve lira karşılığı.
+function dayCost(d) {
+  const x = d.items.filter((i) => STOP_KINDS.includes(i.kind));
+  if (!x.some((i) => i.eur != null)) return "";
+  const sum = x.reduce((a, i) => a + (i.eur || 0), 0), miss = x.filter((i) => i.eur == null).length, rate = S.results?.eur_rate;
+  return `<p class="dcost">${sum ? `Giriş ücretleri toplamı yaklaşık <b>${fmtMoney(Math.round(sum), "EUR")}</b>${rate ? ` (≈ ${fmtMoney(sum * rate, cur())})` : ""}` : "Bugünkü yerler ücretsiz"}${miss ? `; ${miss} yerin ücreti bilinmiyor` : ""}.</p>`;
+}
+
+// Günün duraklarını Google Haritalar'da rota olarak açar. Bağlantı en çok 9 ara durak alır.
+function dayRoute(d, s) {
+  const pts = d.items.filter((i) => STOP_KINDS.includes(i.kind)).map((i) => `${i.lat},${i.lng}`);
+  if (!pts.length) return "";
+  const base = `${s.lat},${s.lng}`, far = d.trip, all = [...(d.items.some((i) => i.kind === "arrive") ? [] : [base]), ...pts].slice(0, 11);
+  if (all.length < 2) return outLink(`https://www.google.com/maps/search/?api=1&query=${all[0]}`, "Google Haritalar'da aç");
+  const way = all.slice(1, -1);
+  return outLink(`https://www.google.com/maps/dir/?api=1&origin=${all[0]}&destination=${all[all.length - 1]}${way.length ? `&waypoints=${encodeURIComponent(way.join("|"))}` : ""}&travelmode=${far ? "driving" : "walking"}`, "Günün rotasını Google Haritalar'da aç");
+}
+
 function planItem(i) {
   const map = i.lat ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${i.orig || i.name}`)}%20${i.lat},${i.lng}` : "";
   if (i.kind === "move") return `<li class="mv"><span class="pt">${esc(i.a)}</span><div>${i.name ? `<b>${esc(i.name)}</b> ` : ""}${i.link ? `<a href="${esc(i.link)}" target="_blank" rel="noopener">${esc(i.text)}</a>` : esc(i.text || "")}</div></li>`;
-  const hours = i.hours ? `<div class="ld">Açık: ${esc(i.hours)}${i.unsure && /\d/.test(i.hours) ? " (o gün açık mı, kontrol et)" : ""}</div>` : "";
+  const hours = i.hours ? `<div class="ld">Açık: ${esc(trHours(i.hours))}${i.unsure && /\d/.test(i.hours) ? " (o gün açık mı, kontrol et)" : ""}</div>` : "";
   const links = [map && `<a href="${esc(map)}" target="_blank" rel="noopener">Harita</a>`, i.url && /^https?:/.test(i.url) && `<a href="${esc(i.url)}" target="_blank" rel="noopener">${i.kind === "trip" ? "Rehber" : "Resmi site"}</a>`].filter(Boolean).join(" ");
   return `<li class="${i.kind}"><span class="pt">${esc(i.a)}<small>${esc(i.b)}</small></span><div>
     <b>${esc(i.name)}</b>${i.kind === "outlet" || i.kind === "trip" ? ` <span class="ltag">${KIND[i.kind]}</span>` : ""}${i.orig ? `<div class="ld">${esc(i.orig)}</div>` : ""}
-    ${i.text ? `<div>${esc(i.text)}</div>` : ""}${hours}${i.price ? `<div class="ld">Ücret notu: ${esc(i.price)}</div>` : ""}${links ? `<div class="pl">${links}</div>` : ""}</div></li>`;
+    ${i.why ? `<div>${esc(i.why)}</div>` : i.text ? `<div>${esc(i.text)}</div>` : ""}${hours}${i.cost ? `<div class="ld">Ücret: yaklaşık ${esc(i.cost)}</div>` : i.price ? `<div class="ld">Ücret notu: ${esc(i.price)}</div>` : ""}${i.venues ? `<div class="ld">${i.venues.map((v) => esc(v.name)).join(", ")}</div>` : ""}${links ? `<div class="pl">${links}</div>` : ""}</div></li>`;
 }
 
 function planHtml(t, r) {
@@ -666,20 +705,24 @@ function planHtml(t, r) {
   html += `<button class="btn ${done && !changed ? "" : "accent"}" id="mkplan" ${waiting ? "disabled" : ""}>${done ? "Planı yenile" : "Gezi planı yap"}</button>`;
   if (done) {
     const ai = done.stays.some((s) => s.ai);
-    html += `<p class="hmeta">${fmtWhen(done.at)} tarihinde hazırlandı. ${ai ? "Yerleri Gemini seçti; konum, açılış saati ve ulaşım açık kaynaklardan." : "Gemini kullanılmadı; yerler bilinirlik sırasına göre seçildi."}${done.ref_timetable ? " Bu tarihin şehir içi tarifesi henüz yayımlanmadığı için ulaşım, yakın bir tarihin aynı günündeki seferlere göre hesaplandı." : ""} Gitmeden önce açılış saatlerini resmi sitelerden kontrol et.</p>`;
+    html += `<p class="hmeta">${fmtWhen(done.at)} tarihinde hazırlandı. ${ai ? "Yerleri Gemini seçti, anlatımı ve mekan önerilerini de o yazdı; konum, açılış saati ve ulaşım açık kaynaklardan. Ücretler tahminidir." : "Gemini kullanılmadı; yerler bilinirlik sırasına göre seçildi."}${done.ref_timetable ? " Bu tarihin şehir içi tarifesi henüz yayımlanmadığı için ulaşım, yakın bir tarihin aynı günündeki seferlere göre hesaplandı." : ""} Gitmeden önce açılış saatlerini resmi sitelerden kontrol et.</p>`;
     const sel = Math.min(S.planTab?.[t.id] || 0, done.stays.length - 1), s = done.stays[sel];
     if (done.stays.length > 1) html += `<div class="seg htabs" role="group" aria-label="Şehir">${done.stays.map((x, i) => `<button type="button" data-ptab="${i}" aria-pressed="${i === sel}">${esc(x.label)}</button>`).join("")}</div>`;
     if (s.error) html += `<p class="banner">${esc(s.error)}</p>`;
+    if (s.rough && ai && (done.tries || 1) < 4) html += `<p class="banner">Gemini ya da harita kaynağı yoğundu, bu plan eksik bilgiyle hazırlandı. Sonraki taramalarda kendiliğinden yeniden denenecek.</p>`;
     if (s.notes?.length) html += `<ul class="pnotes">${s.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>`;
     const days = s.days.filter((d) => d.items.length);
     if (days.length) {
       const di = Math.min(S.planDay?.[t.id] || 0, days.length - 1), d = days[di];
       html += `<div class="pdays" role="group" aria-label="Gün">${days.map((x, i) => `<button type="button" data-pday="${i}" aria-pressed="${i === di}"><b>${parseISO(x.date).getUTCDate()}</b>${fmtDow(x.date)}</button>`).join("")}</div>
         <h4 class="ptheme">${fmtDate(d.date)} ${fmtDow(d.date)}${d.theme ? `: ${esc(d.theme)}` : ""}</h4>
+        ${d.summary ? `<p class="dsum">${esc(d.summary)}</p>` : ""}${dayCost(d)}
         <div class="pmap" id="pmap" role="region" aria-label="Günün haritası"></div>
         <div class="pstep" id="pstep" aria-live="polite"></div>
+        <p class="pl gday">${dayRoute(d, s)}</p>
         <details class="pday" ${S.planText ? "open" : ""}><summary><b>Yazılı plan</b></summary><ol>${d.items.map(planItem).join("")}</ol></details>`;
     }
+    html += mustsHtml(s.musts, s.label);
     if (s.wikivoyage) html += `<p class="hmeta">Yer bilgileri: <a href="https://en.wikivoyage.org/wiki/${encodeURIComponent(s.wikivoyage)}" target="_blank" rel="noopener">Wikivoyage</a> (CC BY-SA), Wikidata, © OpenStreetMap katkıcıları. Ulaşım: Transitous.</p>`;
   }
   return html + `</section>`;
@@ -711,7 +754,7 @@ const STOP_KINDS = ["sight", "outlet", "trip"];
 // Günü "durak + oraya nasıl gidilir" adımlarına çevirir.
 function daySteps(d, s) {
   const base = [s.lat, s.lng], hotel = s.hotel || "Şehir merkezi";
-  const steps = []; let from = { name: hotel, pos: base }, move = null, n = 0;
+  const steps = []; let from = { name: hotel, pos: base }, move = null, n = 0, pre = [];
   const first = d.items[0];
   d.items.forEach((x, i) => {
     if (x.kind === "move") {
@@ -725,19 +768,21 @@ function daySteps(d, s) {
       steps.push({ mark: String(n), name: x.name, pos, from, move, a: x.a, b: x.b, kind: x.kind, item: x });
       from = { name: `${n}. ${x.name}`, pos }; move = null;
     } else if (x.kind === "meal" || x.kind === "free") {
-      if (steps.length) (steps[steps.length - 1].after = steps[steps.length - 1].after || []).push(x);
+      if (!steps.length) pre.push(x);
+      else (steps[steps.length - 1].after = steps[steps.length - 1].after || []).push(x);
     }
   });
+  if (steps.length) steps[0].before = pre;
   return steps;
 }
 const stepLegs = (st) => st.move?.legs?.length ? st.move.legs : st.move ? [{ m: /^Yürüyerek/.test(st.move.text || "") ? "yürüyüş" : "toplu taşıma" }] : [{ m: "yürüyüş", min: 2 }];
 const HHMM = (a, b) => { const m = (x) => Number(x.slice(0, 2)) * 60 + Number(x.slice(3)); return (m(b) - m(a) + 1440) % 1440; };
 
-function stepHtml(steps, k) {
+function stepHtml(steps, k, d, city) {
   const nav = (k >= 0) ? `<div class="pnav"><button type="button" class="btn" data-pstep="${k - 1}">${k === 0 ? "Tüm gün" : "Önceki"}</button><span>${k + 1} / ${steps.length}</span><button type="button" class="btn" data-pstep="${k + 1 < steps.length ? k + 1 : -1}">${k + 1 < steps.length ? "Sonraki" : "Tüm gün"}</button></div>` : "";
   if (k < 0) {
-    return `<ol class="pover">${steps.map((s, i) => `<li><button type="button" data-pstep="${i}"><i class="pin k-${s.kind}">${s.mark}</i><span><b>${esc(s.name)}</b><small>${esc(s.a)}${s.b ? `–${esc(s.b)}` : ""}</small></span>
-      <span class="pmini">${stepLegs(s).filter((l, _, a) => l.m !== "yürüyüş" || a.length === 1).map((l) => l.m === "yürüyüş" ? `${s.move ? HHMM(s.move.a, s.move.b) : 2} dk yürü` : badge(l)).join(" ")}</span></button></li>`).join("")}</ol>`;
+    return `<ol class="pover">${steps.map((s, i) => `<li><button type="button" data-pstep="${i}"><i class="pin k-${s.kind}">${s.mark}</i><span><b>${esc(s.name)}</b><small>${esc(s.a)}${s.b ? `–${esc(s.b)}` : ""}${s.item?.cost ? `, ${esc(s.item.cost)}` : ""}</small></span>
+      <span class="pmini">${stepLegs(s).filter((l, _, a) => l.m !== "yürüyüş" || a.length === 1).map((l) => l.m === "yürüyüş" ? `${s.move ? HHMM(s.move.a, s.move.b) : 2} dk yürü` : badge(l)).join(" ")}</span></button></li>`).join("")}</ol>${mealsOf(d).length ? `<div class="meals"><h4>Nerede yenir</h4>${mealsOf(d).map((m) => `<h5>${esc(m.name)}, ${esc(m.a)}</h5>${venuesHtml(m, city)}`).join("")}</div>` : ""}`;
   }
   const s = steps[k], x = s.item || {}, m = s.move;
   const legs = stepLegs(s).map((l) => l.m === "yürüyüş" ? `<li class="w"><b>Yürü</b>${l.min ? ` ${l.min} dk` : ""}</li>`
@@ -746,11 +791,12 @@ function stepHtml(steps, k) {
     <h4><i class="pin k-${s.kind}">${s.mark}</i> ${esc(s.name)}</h4>
     <p class="ld">${m ? `${esc(m.a)} çıkış, ${esc(m.b)} varış, ${HHMM(m.a, m.b)} dk` : "Hemen yanında"}${m && /tahmini/.test(m.text || "") ? " (tahmini)" : ""}</p>
     <ol class="plegs">${legs}</ol>
-    ${s.b ? `<p><b>${esc(s.a)}–${esc(s.b)}</b> burada. ${esc(x.text || "")}</p>` : ""}
+    ${s.b ? `<p><b>${esc(s.a)}–${esc(s.b)}</b> burada, ${HHMM(s.a, s.b)} dk.${x.cost ? ` Ücret: yaklaşık <b>${esc(x.cost)}</b>.` : ""}</p>` : ""}
+    ${x.why ? `<p>${esc(x.why)}</p>` : ""}${x.see ? `<p><b>Ne göreceğiz:</b> ${esc(x.see)}</p>` : ""}${x.text ? `<p><b>İpucu:</b> ${esc(x.text)}</p>` : ""}${x.booking ? `<p><b>Bilet:</b> ${esc(x.booking)}</p>` : ""}
     ${s.name === "Havalimanı" ? `<p>Terminalini biletinden kontrol et.</p>` : ""}
-    ${x.hours ? `<p class="ld">Açık: ${esc(x.hours)}</p>` : ""}
-    ${(s.after || []).map((y) => `<p><b>${esc(y.a)}</b> ${esc(y.name)}${y.text ? `: ${esc(y.text)}` : ""}</p>`).join("")}
-    <div class="pl">${m?.link ? `<a href="${esc(m.link)}" target="_blank" rel="noopener">Google Haritalar'da yol tarifi</a>` : ""}${x.url && /^https?:/.test(x.url) ? `<a href="${esc(x.url)}" target="_blank" rel="noopener">${s.kind === "trip" ? "Rehber" : "Resmi site"}</a>` : ""}</div>`;
+    ${x.hours ? `<p class="ld">Açık: ${esc(trHours(x.hours))}</p>` : ""}
+    ${[...(s.before || []), ...(s.after || [])].map((y) => `<p><b>${esc(y.a)}</b> ${esc(y.name)}${y.text ? `: ${esc(y.text)}` : ""}</p>${y.venues ? venuesHtml(y, city) : ""}`).join("")}
+    <div class="pl">${m?.link ? `<a href="${esc(m.link)}" target="_blank" rel="noopener">Google Haritalar'da yol tarifi</a>` : ""}${s.item ? outLink(gmPlace(x.orig || x.name, city, x), "Fotoğraf ve yorumlar") : ""}${x.url && /^https?:/.test(x.url) ? `<a href="${esc(x.url)}" target="_blank" rel="noopener">${s.kind === "trip" ? "Rehber" : "Resmi site"}</a>` : ""}</div>`;
 }
 const badge = (l) => `<span class="lbadge" style="background:${lineColor(l)};color:${l.c && !pale(l.c) && l.tc ? l.tc : "#fff"}">${esc([l.line, l.m].filter(Boolean).join(" "))}</span>`;
 
@@ -769,7 +815,7 @@ async function drawPlanMap(t) {
   const cur = planStays(t, S.results?.trips?.find((x) => x.id === t.id)).find((x) => x.label === s.label)?.hotel;
   const mine = cur?.lat ? cur : { name: s.hotel || "Şehir merkezi", lat: s.lat, lng: s.lng };
   const select = (k, pan = true) => {
-    panel.innerHTML = stepHtml(steps, k);
+    panel.innerHTML = stepHtml(steps, k, d, s.label);
     $$("[data-pstep]", panel).forEach((b) => (b.onclick = () => select(Number(b.dataset.pstep))));
     if (!map) return;
     groups.forEach((g, i) => {
@@ -818,6 +864,8 @@ async function drawPlanMap(t) {
     }
     groups.push(g);
   });
+  mealsOf(d).forEach((m) => m.venues.filter((v) => v.lat).forEach((v) => L.circleMarker([v.lat, v.lng], { radius: 7, color: "#fff", weight: 2, fillColor: "#8a5a00", fillOpacity: 1 })
+    .bindTooltip(`${esc(v.name)} (${esc(m.name.toLocaleLowerCase("tr"))})`).addTo(map)));
   // Otel her adımda görünür kalır: soluklaştırılmaz ve en üstte durur.
   const hotelPin = (pos, name) => L.marker(pos, { icon: L.divIcon({ className: "", html: `<i class="pin k-hotel">H</i>`, iconSize: [30, 30], iconAnchor: [15, 15] }), title: name, alt: name, zIndexOffset: 2000 }).addTo(map)
     .bindTooltip(esc(name), { permanent: true, direction: "bottom", offset: [0, 13], className: "hname" });

@@ -165,4 +165,7 @@ Her seyahatte üç bölüm ayrı ayrı açılıp kapatılabilir; en az biri seç
 - 3 günden uzun kalışta yarım gün outlet, en az iki tam gün varsa bir gün günübirlik gezi eklenir.
 - İstekler `config/plans.json`, hazır planlar `data/plans.json` dosyasındadır.
 - Seçtiğin otel gezi haritasında her adımda görünür kalır.
+- Saatler belli olunca Gemini ikinci kez çağrılır (`radar/extras.py`): gün özeti, her yer için neden/ne/ücret, öğün başına mekan önerisi ve şehirde kaçırılmaması gerekenler. Mekanlar OpenStreetMap'te aranır, bulunamayan "doğrulanamadı" diye gösterilir. Ücretler Gemini tahminidir.
+- Günübirlik gezi, çevredeki turistik yerleri birleştiren bir rotadır ve gerçek seferlerle denenir.
+- Gemini yoğunken yedek modelle çıkan plan sonraki taramalarda en çok 3 kez yeniden denenir.
 - Her günün haritası uygulama içindedir (Leaflet, OpenStreetMap): numaralı duraklar, gerçek yürüyüş ve toplu taşıma çizgileri, hangi durakta binilip inileceği. Leaflet `docs/vendor` altında depoda durur.
