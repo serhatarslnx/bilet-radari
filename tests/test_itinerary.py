@@ -147,7 +147,7 @@ def test_airport_transfer_uses_route():
     class F(Finder):
         def airport(self, code):
             assert code == "BUD"
-            return (47.43, 19.25)
+            return [(47.43, 19.25)]
 
     class R(Router):
         def go(self, a, b, when, tz=None, arrive_by=False):

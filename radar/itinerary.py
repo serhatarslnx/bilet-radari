@@ -23,7 +23,7 @@ import requests
 from .places import PlaceFinder, PlacesError, km
 from .providers.base import log
 
-VERSION = 2
+VERSION = 3
 DAY_START, DAY_END = (9, 0), (21, 30)
 FLIGHT_EXIT, FLIGHT_EARLY = 60, 150  # inişten çıkışa, kalkıştan önce havalimanında (dk)
 TRAIN_EXIT, TRAIN_EARLY = 15, 30
@@ -561,14 +561,18 @@ class StayPlanner:
             codes = re.findall(r"\b[A-Z]{3}\b", (s.get("in_text" if way == "in" else "out_text") or "").rsplit(",", 1)[-1])
             code = codes[-1 if way == "in" else 0] if len(codes) == 2 else None
             try:
-                pos = self.finder.airport(code) if code else None
+                spots = self.finder.airport(code) if code else []
             except PlacesError:
-                pos = None
-            if pos and km(pos, self.base) < 150:
-                go = (self.router.go(pos, self.base, arr + timedelta(minutes=FLIGHT_EXIT), self.tz) if way == "in" else
-                      self.router.go(self.base, pos, dep - timedelta(minutes=FLIGHT_EARLY), self.tz, True))
-                if not go.get("est") and go["min"] <= 180:
-                    return go
+                spots = []
+            spots = [p for p in spots if km(p, self.base) < 150]
+            go = None
+            for pos in spots:
+                r = (self.router.go(pos, self.base, arr + timedelta(minutes=FLIGHT_EXIT), self.tz) if way == "in" else
+                     self.router.go(self.base, pos, dep - timedelta(minutes=FLIGHT_EARLY), self.tz, True))
+                go = go or r
+                if not r.get("est") and r["min"] <= 180:
+                    return r
+            if go:
                 taxi = ((hotel or {}).get("airport") or {}).get("taxi")
                 if way == "out" and taxi and (dep.hour < 9 or dep.hour >= 23):
                     return {**go, "min": taxi + 10, "how": f"Taksi, yaklaşık {taxi} dk. Bu saat için toplu taşıma seferi bulunamadı.",

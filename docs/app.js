@@ -700,7 +700,9 @@ function decodeLine(str) {
   return out;
 }
 const MODE_COLOR = { "metro": "#1d5fa8", "tramvay": "#b07a00", "otobüs": "#1f7a5c", "vapur": "#3a7ca5", "taksi": "#8a5a00" };
-const lineColor = (l) => l.c && l.c !== "#ffffff" ? l.c : MODE_COLOR[l.m] || "#6b3fa0";
+// Bazı hatların rengi beyaza yakın; haritada görünmediği için onlarda ulaşım türünün rengi kullanılır.
+const pale = (c) => { const v = parseInt(c.slice(1), 16); return (0.3 * (v >> 16) + 0.59 * ((v >> 8) & 255) + 0.11 * (v & 255)) > 225; };
+const lineColor = (l) => l.c && !pale(l.c) ? l.c : MODE_COLOR[l.m] || "#6b3fa0";
 const STOP_KINDS = ["sight", "outlet", "trip"];
 
 // Günü "durak + oraya nasıl gidilir" adımlarına çevirir.
@@ -711,7 +713,7 @@ function daySteps(d, s) {
   d.items.forEach((x, i) => {
     if (x.kind === "move") {
       move = x;
-      if (x.name === "Otele geçiş" || x.name === "Şehir merkezine geçiş") { if (first.kind === "arrive") from = { name: "Havalimanı ya da gar", pos: x.pa }; steps.push({ mark: "H", name: hotel, pos: base, from, move, a: x.b, kind: "hotel", far: true }); from = { name: hotel, pos: base }; move = null; }
+      if (x.name === "Otele geçiş" || x.name === "Şehir merkezine geçiş") { if (first.kind === "arrive") from = { name: first.name.startsWith("İniş") ? "Havalimanı" : "Varış yeri", pos: x.pa }; steps.push({ mark: "H", name: hotel, pos: base, from, move, a: x.b, kind: "hotel", far: true }); from = { name: hotel, pos: base }; move = null; }
       else if (x.name === "Otele dönüş" || x.name === "Şehre dönüş") { steps.push({ mark: "H", name: x.name, pos: base, from, move, a: x.b, kind: "hotel" }); from = { name: hotel, pos: base }; move = null; }
       else if (x.name === "Havalimanına geçiş" || x.name === "Gara geçiş") { steps.push({ mark: x.name[0] === "H" ? "✈" : "G", name: x.name[0] === "H" ? "Havalimanı" : "Gar", pos: x.pb, from, move, a: x.b, kind: "depart", far: true }); move = null; }
     } else if (STOP_KINDS.includes(x.kind)) {
@@ -731,14 +733,14 @@ const HHMM = (a, b) => { const m = (x) => Number(x.slice(0, 2)) * 60 + Number(x.
 function stepHtml(steps, k) {
   const nav = (k >= 0) ? `<div class="pnav"><button type="button" class="btn" data-pstep="${k - 1}">${k === 0 ? "Tüm gün" : "Önceki"}</button><span>${k + 1} / ${steps.length}</span><button type="button" class="btn" data-pstep="${k + 1 < steps.length ? k + 1 : -1}">${k + 1 < steps.length ? "Sonraki" : "Tüm gün"}</button></div>` : "";
   if (k < 0) {
-    return `<ol class="pover">${steps.map((s, i) => `<li><button type="button" data-pstep="${i}"><i class="pin ${s.kind}">${s.mark}</i><span><b>${esc(s.name)}</b><small>${esc(s.a)}${s.b ? `–${esc(s.b)}` : ""}</small></span>
+    return `<ol class="pover">${steps.map((s, i) => `<li><button type="button" data-pstep="${i}"><i class="pin k-${s.kind}">${s.mark}</i><span><b>${esc(s.name)}</b><small>${esc(s.a)}${s.b ? `–${esc(s.b)}` : ""}</small></span>
       <span class="pmini">${stepLegs(s).filter((l, _, a) => l.m !== "yürüyüş" || a.length === 1).map((l) => l.m === "yürüyüş" ? `${s.move ? HHMM(s.move.a, s.move.b) : 2} dk yürü` : badge(l)).join(" ")}</span></button></li>`).join("")}</ol>`;
   }
   const s = steps[k], x = s.item || {}, m = s.move;
   const legs = stepLegs(s).map((l) => l.m === "yürüyüş" ? `<li class="w"><b>Yürü</b>${l.min ? ` ${l.min} dk` : ""}</li>`
     : `<li style="--lc:${lineColor(l)}">${badge(l)} ${l.from ? `<b>${esc(l.from)}</b> durağından bin${l.head ? `, ${esc(l.head)} yönü` : ""}<br><b>${esc(l.to)}</b> durağında in${l.min ? `, ${l.min} dk` : ""}` : `${l.min ? `yaklaşık ${l.min} dk` : ""} (hat bilgisi yok)`}</li>`).join("");
   return `${nav}<p class="pfrom">${esc(s.from.name)} <span aria-hidden="true">→</span></p>
-    <h4><i class="pin ${s.kind}">${s.mark}</i> ${esc(s.name)}</h4>
+    <h4><i class="pin k-${s.kind}">${s.mark}</i> ${esc(s.name)}</h4>
     <p class="ld">${m ? `${esc(m.a)} çıkış, ${esc(m.b)} varış, ${HHMM(m.a, m.b)} dk` : "Hemen yanında"}${m && /tahmini/.test(m.text || "") ? " (tahmini)" : ""}</p>
     <ol class="plegs">${legs}</ol>
     ${s.b ? `<p><b>${esc(s.a)}–${esc(s.b)}</b> burada. ${esc(x.text || "")}</p>` : ""}
@@ -746,7 +748,7 @@ function stepHtml(steps, k) {
     ${(s.after || []).map((y) => `<p><b>${esc(y.a)}</b> ${esc(y.name)}${y.text ? `: ${esc(y.text)}` : ""}</p>`).join("")}
     <div class="pl">${m?.link ? `<a href="${esc(m.link)}" target="_blank" rel="noopener">Google Haritalar'da yol tarifi</a>` : ""}${x.url && /^https?:/.test(x.url) ? `<a href="${esc(x.url)}" target="_blank" rel="noopener">${s.kind === "trip" ? "Rehber" : "Resmi site"}</a>` : ""}</div>`;
 }
-const badge = (l) => `<span class="lbadge" style="background:${lineColor(l)};color:${l.c && l.tc ? l.tc : "#fff"}">${esc([l.line, l.m].filter(Boolean).join(" "))}</span>`;
+const badge = (l) => `<span class="lbadge" style="background:${lineColor(l)};color:${l.c && !pale(l.c) && l.tc ? l.tc : "#fff"}">${esc([l.line, l.m].filter(Boolean).join(" "))}</span>`;
 
 let pmap = null;
 async function drawPlanMap(t) {
@@ -800,13 +802,13 @@ async function drawPlanMap(t) {
       const key = st.mark === "H" ? "H" : i;
       if (!seen.has(key)) {
         seen.add(key);
-        g.marker = L.marker(st.pos, { icon: L.divIcon({ className: "", html: `<i class="pin ${st.kind}">${st.mark}</i>`, iconSize: [30, 30], iconAnchor: [15, 15] }), title: st.name, alt: st.name, keyboard: true }).addTo(map).on("click", () => select(i));
+        g.marker = L.marker(st.pos, { icon: L.divIcon({ className: "", html: `<i class="pin k-${st.kind}">${st.mark}</i>`, iconSize: [30, 30], iconAnchor: [15, 15] }), title: st.name, alt: st.name, keyboard: true }).addTo(map).on("click", () => select(i));
       }
       if (!st.far) all.extend(st.pos);
     }
     groups.push(g);
   });
-  if (!seen.has("H") && s.lat) L.marker([s.lat, s.lng], { icon: L.divIcon({ className: "", html: `<i class="pin hotel">H</i>`, iconSize: [30, 30], iconAnchor: [15, 15] }), title: s.hotel || "Şehir merkezi" }).addTo(map);
+  if (!seen.has("H") && s.lat) L.marker([s.lat, s.lng], { icon: L.divIcon({ className: "", html: `<i class="pin k-hotel">H</i>`, iconSize: [30, 30], iconAnchor: [15, 15] }), title: s.hotel || "Şehir merkezi" }).addTo(map);
   if (s.lat) all.extend([s.lat, s.lng]);
   if (steps.every((x) => x.far)) groups.forEach((g) => all.extend(g.bounds));
   select(-1);

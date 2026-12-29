@@ -193,16 +193,33 @@ class PlaceFinder:
             raise PlacesError(f"{names[0]} bulunamadı")
         return best[1]
 
-    def airport(self, code: str) -> tuple[float, float] | None:
+    def airport(self, code: str) -> list[tuple[float, float]]:
+        """Havalimanının yolcu terminalleri (büyükten küçüğe), sonra merkez noktası.
+
+        Wikidata'daki nokta çoğu zaman pistlerin ortasıdır ve oradan durağa yürünemez."""
         hits = self._json(WD, {"action": "query", "list": "search", "srsearch": f"haswbstatement:P238={code}", "format": "json"})
         ids = [x["title"] for x in (hits.get("query") or {}).get("search") or []][:3]
+        centre = None
         for e in self.entities(ids, "claims").values() if ids else []:
             try:
                 c = e["claims"]["P625"][0]["mainsnak"]["datavalue"]["value"]
-                return c["latitude"], c["longitude"]
+                centre = (c["latitude"], c["longitude"])
+                break
             except (KeyError, IndexError):
                 continue
-        return None
+        if not centre:
+            return []
+        out = []
+        try:
+            for e in self.overpass(f"[out:json][timeout:40];nwr(around:5000,{centre[0]},{centre[1]})[aeroway=terminal];out tags bb center 30;"):
+                t, b, p = e.get("tags") or {}, e.get("bounds"), e.get("center") or e
+                if "lat" not in p or re.search(r"cargo|general aviation|private|vip", str(t), re.I) or t.get("disused") or t.get("access") == "private":
+                    continue
+                size = km((b["minlat"], b["minlon"]), (b["maxlat"], b["maxlon"])) if b else 0
+                out.append((size, (p["lat"], p["lon"])))
+        except PlacesError as e:
+            log.warning("terminal: %s", e)
+        return [p for _, p in sorted(out, reverse=True)[:3]] + [centre]
 
     def pages(self, titles: list[str]) -> dict:
         out = {}

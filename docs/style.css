@@ -368,8 +368,8 @@ nav.tabs a[aria-current=page] { color: var(--magenta); font-weight: 600; }
 .pmap { height: min(52vh, 420px); min-height: 280px; border: 1px solid var(--grid); border-radius: var(--radius); background: var(--water-1); position: relative; z-index: 0; }
 .pmap .leaflet-control-attribution { font-size: 11px; }
 .pin { display: grid; place-items: center; width: 28px; height: 28px; flex: none; border-radius: 50%; border: 2px solid #fff; background: var(--magenta); color: #fff; font: 700 15px/1 var(--font-num); font-style: normal; box-shadow: 0 0 0 1px var(--ink); }
-.pin.hotel, .pin.depart { background: var(--ink); }
-.pin.outlet { background: #8a5a00; }
+.pin.k-hotel, .pin.k-depart { background: var(--ink); }
+.pin.k-outlet { background: #8a5a00; }
 .dim .pin, .leaflet-marker-icon.dim { opacity: .35; }
 .pstep { padding: 10px 0 4px; }
 .pstep h4 { display: flex; align-items: center; gap: 10px; margin: 2px 0 6px; font-size: 19px; }
