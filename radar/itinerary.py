@@ -299,6 +299,7 @@ class Gemini:
         self.want = model
         self.used = None
         self._models = None
+        self.busy: dict[str, int] = {}  # bu çalışmada yoğun ya da yavaş çıkan modeller sona alınır
 
     def models(self) -> list[str]:
         """Hesapta açık Flash modelleri, yeniden eskiye. Model adı koda gömülmez; Google adları sık değişiyor."""
@@ -315,16 +316,22 @@ class Gemini:
         return self._models
 
     def ask(self, prompt: str, schema: dict | None = None) -> dict:
-        last = "uygun model yok"
-        for m in self.models()[:5]:
-            for attempt in range(2):
+        last, end = "uygun model yok", time.time() + 330
+        effort = "low" if schema else "medium"  # anlatım için uzun düşünmeye gerek yok
+        for m in sorted(self.models()[:6], key=lambda m: self.busy.get(m, 0)):
+            for attempt in range(3):
+                left = end - time.time()
+                if left < 25:
+                    raise RuntimeError(f"Gemini şu an çok yoğun ({last})")
+                conf = {"temperature": 0.4, "responseMimeType": "application/json", "responseSchema": schema or SCHEMA}
+                if effort and not m.startswith("gemini-2"):
+                    conf["thinkingConfig"] = {"thinkingLevel": effort}
                 try:
-                    r = requests.post(f"{self.BASE}/models/{m}:generateContent", headers=self.h, timeout=180, json={
-                        "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-                        "generationConfig": {"temperature": 0.4, "responseMimeType": "application/json", "responseSchema": schema or SCHEMA}})
+                    r = requests.post(f"{self.BASE}/models/{m}:generateContent", headers=self.h, timeout=(15, min(150, left)),
+                                      json={"contents": [{"role": "user", "parts": [{"text": prompt}]}], "generationConfig": conf})
                 except requests.RequestException as e:
                     last = type(e).__name__
-                    continue
+                    break
                 if r.ok:
                     try:
                         parts = r.json()["candidates"][0]["content"]["parts"]
@@ -337,9 +344,13 @@ class Gemini:
                 last = f"HTTP {r.status_code}"
                 if r.status_code in (400, 401, 403) and "API key" in r.text:
                     raise RuntimeError("Gemini anahtarı geçersiz")
-                if r.status_code not in (500, 503):
+                if r.status_code == 400 and effort and "hinking" in r.text:
+                    effort = ""
+                    continue
+                if r.status_code not in (500, 503) or attempt:
                     break
-                time.sleep(8)
+                time.sleep(6)
+            self.busy[m] = self.busy.get(m, 0) + 1
             log.warning("gemini %s: %s", m, last)
         raise RuntimeError(f"Gemini yanıt vermedi ({last})")
 
@@ -839,8 +850,10 @@ def stage(requests_: dict, store: dict, trip_ids: set[str], now: datetime, setti
     key = os.environ.get("GEMINI_KEY", "").strip()
     if ai is None and key:
         ai = Gemini(key, settings.get("gemini_model") or "")
-    done = 0
+    done, began = 0, time.time()
     for tid, req in requests_.items():
+        if time.time() - began > 600:
+            break  # kalanlar bir sonraki çalışmada; tarama beklemesin
         h = request_hash(req)
         if tid not in trip_ids or (plans.get(tid) or {}).get("hash") == h or done >= limit:
             continue
