@@ -16,6 +16,22 @@
           "hotel": null
         }
       ]
+    },
+    "prag-8l3q": {
+      "requested_at": "2026-12-29T18:07:10.976Z",
+      "stays": [
+        {
+          "label": "Prag",
+          "city": "Praha",
+          "arrive": "2027-03-04T18:50",
+          "depart": "2027-03-09T13:05",
+          "in_mode": "flight",
+          "out_mode": "flight",
+          "in_text": "Pegasus, PC2665 / PC305, ESB → PRG",
+          "out_text": "AJet, VF336, PRG → SAW",
+          "hotel": null
+        }
+      ]
     }
   }
 }
