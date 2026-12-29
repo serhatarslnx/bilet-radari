@@ -76,44 +76,53 @@ class Lines:
         near = sorted(stops.values())[:7]
         if not near:
             return []
-        day = self.today + timedelta(days=14)
+        day = self.today + timedelta(days=3)  # bazı şehirler tarifeyi yalnızca 10 gün ileriye yayımlıyor
         while day.weekday() != 2:
             day += timedelta(days=1)
         tz = next((t for _, _, t in near if t), None) or "Europe/Berlin"
         t0 = datetime(day.year, day.month, day.day, 10, tzinfo=ZoneInfo(tz))
+        far = km(spots[0], centre) > 30  # uzak havalimanında merkeze çoğu kez otobüs firmaları gider
         deps: dict[tuple, dict] = defaultdict(dict)
+        last = t0
         for _, sid, _ in near:
             j = self._get("stoptimes", stopId=sid, time=t0.astimezone(ZoneInfo("UTC")).strftime("%Y-%m-%dT%H:%M:%SZ"), n=150, radius=150)
             for x in (j or {}).get("stopTimes") or []:
                 name = line_name(x)
-                if x.get("mode") == "AIRPLANE" or not name or LONG_COACH.search(name):
-                    continue
                 when = (x.get("place") or {}).get("departure")
+                if when:
+                    last = max(last, datetime.fromisoformat(when.replace("Z", "+00:00")))
+                firm = LONG_COACH.search(name)
+                if x.get("mode") == "AIRPLANE" or not name or (firm and not far):
+                    continue
+                name = firm.group(0) if firm else name
                 if when and x.get("tripId"):
                     deps[(x["mode"], name, x.get("headsign") or "")].setdefault(x["tripId"], (when, x))
+        hours = max(0.5, min(2.0, (last - t0).total_seconds() / 3600))
+        end = (t0 + timedelta(hours=hours)).astimezone(ZoneInfo("UTC")).strftime("%Y-%m-%dT%H:%M")
         out = []
         for (mode, name, head), trips in sorted(deps.items(), key=lambda kv: -len(kv[1]))[:26]:
             first = min(trips.values(), key=lambda v: v[0])[1]
             ln = self._line(first["tripId"], mode, name, head, spots, centre)
             if not ln:
                 continue
-            end = (t0 + timedelta(hours=2)).astimezone(ZoneInfo("UTC")).strftime("%Y-%m-%dT%H:%M:%SZ")
-            times = {v[0][:16] for v in trips.values() if v[0] < end}
-            ln["n"] = len(times)
+            ln["n"] = len({v[0][:16] for v in trips.values() if v[0][:16] < end}) * 2 / hours  # 2 saatteki sefer
             out.append(ln)
-        # aynı hattın farklı yönleri/varyantları: merkeze en çok yaklaşan kalsın, seferler toplansın
+        # aynı hattın varyantları tek satır: merkeze varan varsa o, yoksa en sık gideni
         best: dict[str, dict] = {}
         for ln in out:
             b = best.get(ln["ref"])
             if b is None:
                 best[ln["ref"]] = ln
-            else:
-                keep, other = (ln, b) if ln["gap"] < b["gap"] - 0.2 else (b, ln)
-                if other["gap"] < NEAR_CENTRE:
-                    keep["n"] += other["n"]
-                best[ln["ref"]] = keep
+                continue
+            d1, d2 = ln["gap"] <= NEAR_CENTRE, b["gap"] <= NEAR_CENTRE
+            keep, other = (ln, b) if (d1, ln["n"]) > (d2, b["n"]) else (b, ln)
+            if d1 == d2:
+                keep["n"] += other["n"]
+            best[ln["ref"]] = keep
         direct = [x for x in best.values() if x["gap"] <= NEAR_CENTRE]
         feeders = [x for x in best.values() if x["gap"] > NEAR_CENTRE and x["n"] >= 4]
+        if sum(x["n"] >= 2 for x in direct) >= 1:
+            direct = [x for x in direct if x["n"] >= 2]  # günde birkaç seferlik hatlar listeyi doldurmasın
         res = [self._finish(x) for x in sorted(direct, key=lambda x: (x["n"] < 2, x["min"] / 1.0 + 60 / max(x["n"], 1)))]
         for x in sorted(feeders, key=lambda x: -x["n"])[:5]:
             nxt = self._onward(x, centre, t0)
@@ -180,28 +189,52 @@ class Lines:
         return {**{k: x[k] for k in ("ref", "m", "c", "min", "to", "stops", "g")}, "head": x["head"], "every": every}
 
     # ---- OpenStreetMap
+    RAIL = "train|subway|light_rail|tram|monorail"
+
     def _osm(self, spots, centre) -> list[dict]:
-        a = spots[0]
-        q = ('[out:json][timeout:90];(' + "".join(
-            f'node(around:900,{p[0]},{p[1]})[{t}];' for p in spots[:2] for t in ("public_transport", 'railway~"station|halt|stop"', "highway=bus_stop")) + ')->.s;'
-            'rel(bn.s)[type=route][route~"^(train|subway|light_rail|tram|monorail|bus|trolleybus)$"]->.r;'
-            f'node(r.r)(around:{int(NEAR_CENTRE * 1000)},{centre[0]},{centre[1]})->.c;rel(bn.c)[type=route]->.d;rel.r.d;out geom;node(r);out;')
+        kinds = ("public_transport", 'railway~"station|halt|stop"', "highway=bus_stop")
+        q = ('[out:json][timeout:90];(' + "".join(f'node(around:900,{p[0]},{p[1]})[{t}];' for p in spots[:2] for t in kinds) + ')->.s;'
+             + "(" + "".join(f'node(around:1400,{p[0]},{p[1]})[railway~"station|halt|stop"];' for p in spots[:2]) + ")->.w;"
+             f'rel(bn.s)[type=route][route~"^({self.RAIL}|bus|trolleybus)$"]->.r;'
+             f'node(r.r)(around:{int(NEAR_CENTRE * 1000)},{centre[0]},{centre[1]})->.c;rel(bn.c)[type=route]->.d;'
+             f'rel(bn.w)[type=route][route~"^({self.RAIL})$"]->.m;(rel.r.d;.m;);out geom;node(r);out;')
         try:
-            els = self.f.overpass(q)
+            lines = self._routes(q, spots[0], centre)
         except PlacesError as e:
             log.warning("havalimanı hatları: %s", e)
             return []
+        out = []
+        for x in lines:
+            if x["gap"] > NEAR_CENTRE:
+                if x["gap"] > IN_CITY:
+                    continue
+                end = min(x["stops"], key=lambda s: km(centre, (s[1], s[2])))
+                try:
+                    nxt = self._routes(f'[out:json][timeout:60];node(around:500,{end[1]},{end[2]})[railway~"station|stop|tram_stop"]->.s;'
+                                       f'rel(bn.s)[type=route][route~"^({self.RAIL})$"]->.r;node(r.r)(around:{int(NEAR_CENTRE * 1000)},{centre[0]},{centre[1]})->.c;'
+                                       'rel(bn.c)[type=route]->.d;rel.r.d;out geom;node(r);out;', (end[1], end[2]), centre, True)
+                except PlacesError:
+                    nxt = []
+                nxt = [n for n in nxt if n["ref"] != x["ref"]]
+                if nxt:
+                    x["then"] = {**{k: v for k, v in nxt[0].items() if k != "gap"}, "at": end[0]}
+            out.append({k: v for k, v in x.items() if k != "gap"})
+        return out
+
+    def _routes(self, q, a, centre, both=False) -> list[dict]:
+        els = self.f.overpass(q)
         names = {e["id"]: (e.get("tags") or {}).get("name") for e in els if e["type"] == "node"}
-        kinds = {"subway": "metro", "light_rail": "hafif raylı", "tram": "tramvay", "monorail": "monoray", "train": "tren"}
+        modes = {"subway": "metro", "light_rail": "hafif raylı", "tram": "tramvay", "monorail": "monoray", "train": "tren"}
         out = {}
         for e in (x for x in els if x["type"] == "relation"):
             t = e.get("tags") or {}
             st = [(names.get(m["ref"]) or "Durak", m["lat"], m["lon"]) for m in e.get("members") or []
                   if m["type"] == "node" and "lat" in m and re.match("stop|platform", m.get("role") or "")]
+            st = [x for x in st if km(centre, x[1:]) < max(IN_CITY, km(a, centre) + 3)]
             ref = (t.get("ref") or t.get("name") or "")[:24]
             if len(st) < 2 or not ref or LONG_COACH.search(ref + str(t.get("operator"))):
                 continue
-            if km(a, st[0][1:]) > km(a, st[-1][1:]):
+            if not both and km(a, st[0][1:]) > km(a, st[-1][1:]):
                 continue  # dönüş yönü
             if ref in out and len(out[ref]["stops"]) >= len(st):
                 continue
@@ -210,13 +243,34 @@ class Lines:
                 if n not in seen or n == "Durak":
                     seen.add(n)
                     clean.append([n, round(la, 5), round(lo, 5)])
-            ways = [[(p["lat"], p["lon"]) for p in m["geometry"] if p] for m in e["members"] if m["type"] == "way" and m.get("geometry") and not m.get("role")]
+            to = min(clean, key=lambda s: km(centre, (s[1], s[2])))
+            gap = km(centre, (to[1], to[2]))
+            if gap > km(a, centre) * 0.75:
+                continue
+            ways = [[(p["lat"], p["lon"]) for p in m["geometry"] if p] for m in e["members"]
+                    if m["type"] == "way" and m.get("geometry") and not re.match("platform|stop", m.get("role") or "")]
             iv = re.match(r"(?:(\d+):)?(\d+)(?::\d+)?$", t.get("interval") or "")
-            out[ref] = {"ref": ref, "m": kinds.get(t.get("route"), "otobüs"), "c": colour(t.get("colour")), "min": None,
-                        "to": min(clean, key=lambda s: km(centre, (s[1], s[2])))[0], "stops": clean, "g": "",
-                        "gs": [encode(simplify(w, 20)) for w in ways if len(w) > 1], "head": t.get("to") or "",
-                        "every": (int(iv.group(1) or 0) * 60 + int(iv.group(2))) if iv else None}
-        return sorted(out.values(), key=lambda x: (x["m"] == "otobüs", len(x["stops"])))
+            out[ref] = {"ref": ref, "m": modes.get(t.get("route"), "otobüs"), "c": colour(t.get("colour")), "min": None, "to": to[0],
+                        "stops": clean, "g": "", "gs": join(ways), "head": t.get("to") or "", "gap": gap,
+                        "every": (int(iv.group(1) or 0) * 60 + int(iv.group(2)) or None) if iv else None}
+        return sorted(out.values(), key=lambda x: (x["m"] == "otobüs", x["gap"] > NEAR_CENTRE, len(x["stops"])))
+
+
+def join(ways: list) -> list[str]:
+    """OSM yol parçalarını uç uca ekler, sadeleştirip kodlar."""
+    parts = []
+    for w in ways:
+        if len(w) < 2:
+            continue
+        if parts and km(parts[-1][-1], w[0]) < 0.03:
+            parts[-1] += w[1:]
+        elif parts and km(parts[-1][-1], w[-1]) < 0.03:
+            parts[-1] += w[::-1][1:]
+        elif parts and len(parts[-1]) and km(parts[-1][0], w[0]) < 0.03:
+            parts[-1] = parts[-1][::-1] + w[1:]
+        else:
+            parts.append(list(w))
+    return [encode(simplify(p, 20)) for p in parts]
 
 
 def codes_for(trip, option: dict, stay: dict) -> list[str]:
