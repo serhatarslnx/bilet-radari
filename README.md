@@ -162,3 +162,4 @@ Her seyahatte üç bölüm ayrı ayrı açılıp kapatılabilir; en az biri seç
 - `GEMINI_KEY` gizli değeri varsa yerleri Gemini seçer ve günlere dağıtır. Önerdiği yer kaynaklarda doğrulanamazsa plana girmez. Anahtar yoksa yerler bilinirlik sırasına göre seçilir. Gemini'ye otel adı gönderilmez.
 - 3 günden uzun kalışta yarım gün outlet, en az iki tam gün varsa bir gün günübirlik gezi eklenir.
 - İstekler `config/plans.json`, hazır planlar `data/plans.json` dosyasındadır.
+- Her günün haritası uygulama içindedir (Leaflet, OpenStreetMap): numaralı duraklar, gerçek yürüyüş ve toplu taşıma çizgileri, hangi durakta binilip inileceği. Leaflet `docs/vendor` altında depoda durur.

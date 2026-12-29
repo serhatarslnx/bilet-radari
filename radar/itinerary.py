@@ -23,7 +23,7 @@ import requests
 from .places import PlaceFinder, PlacesError, km
 from .providers.base import log
 
-VERSION = 4
+VERSION = 5
 DAY_START, DAY_END = (9, 0), (21, 30)
 FLIGHT_EXIT, FLIGHT_EARLY = 60, 150  # inişten çıkışa, kalkıştan önce havalimanında (dk)
 TRAIN_EXIT, TRAIN_EARLY = 15, 30
@@ -570,7 +570,10 @@ class StayPlanner:
                 r = (self.router.go(pos, self.base, arr + timedelta(minutes=FLIGHT_EXIT), self.tz) if way == "in" else
                      self.router.go(self.base, pos, dep - timedelta(minutes=FLIGHT_EARLY), self.tz, True))
                 go = go or r
-                if not r.get("est") and r["min"] <= 180:
+                known = ((hotel or {}).get("airport") or {}).get("transit")
+                # Google'ın otel için verdiği süreden çok uzun rota, eksik hat verisi demektir (gece seferleri hariç)
+                odd = known and r["min"] > known * 1.6 + 10 and 7 <= (arr if way == "in" else dep).hour < 23
+                if not r.get("est") and r["min"] <= 180 and not odd:
                     return r
             if go:
                 taxi = ((hotel or {}).get("airport") or {}).get("taxi")

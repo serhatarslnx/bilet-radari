@@ -201,6 +201,10 @@ class PlaceFinder:
         ids = [x["title"] for x in (hits.get("query") or {}).get("search") or []][:3]
         centre = None
         for e in self.entities(ids, "claims").values() if ids else []:
+            now = [x for x in (e.get("claims") or {}).get("P238") or [] if x.get("rank") != "deprecated" and "P582" not in (x.get("qualifiers") or {})
+                   and ((x.get("mainsnak") or {}).get("datavalue") or {}).get("value") == code]
+            if not now or "P3999" in e["claims"] or "P576" in e["claims"]:
+                continue  # kod artık başka havalimanında ya da havalimanı kapanmış
             try:
                 c = e["claims"]["P625"][0]["mainsnak"]["datavalue"]["value"]
                 centre = (c["latitude"], c["longitude"])
