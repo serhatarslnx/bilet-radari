@@ -357,3 +357,35 @@ nav.tabs a[aria-current=page] { color: var(--magenta); font-weight: 600; }
 .pday .ltag { padding: 0 6px; border: 1px solid var(--ink-2); border-radius: 3px; font-size: 13px; color: var(--ink-2); }
 .pday .pl { display: flex; gap: 16px; font-size: 14px; font-weight: 600; margin-top: 2px; }
 .pday .pl a { padding: 4px 0; }
+
+/* ---------- gezi haritası ---------- */
+.pdays { display: flex; gap: 6px; overflow-x: auto; margin: 14px 0 8px; padding-bottom: 4px; }
+.pdays button { flex: 1 0 52px; min-height: 52px; padding: 4px 0; border: 1.5px solid var(--grid); border-radius: var(--radius); background: var(--white); font-size: 13px; color: var(--ink-2); cursor: pointer; }
+.pdays button b { display: block; font: 600 20px/1.1 var(--font-num); color: var(--ink); }
+.pdays button[aria-pressed=true] { background: var(--ink); border-color: var(--ink); color: var(--white); }
+.pdays button[aria-pressed=true] b { color: var(--white); }
+.ptheme { margin: 10px 0 8px; font-size: 18px; }
+.pmap { height: min(52vh, 420px); min-height: 280px; border: 1px solid var(--grid); border-radius: var(--radius); background: var(--water-1); position: relative; z-index: 0; }
+.pmap .leaflet-control-attribution { font-size: 11px; }
+.pin { display: grid; place-items: center; width: 28px; height: 28px; flex: none; border-radius: 50%; border: 2px solid #fff; background: var(--magenta); color: #fff; font: 700 15px/1 var(--font-num); font-style: normal; box-shadow: 0 0 0 1px var(--ink); }
+.pin.hotel, .pin.depart { background: var(--ink); }
+.pin.outlet { background: #8a5a00; }
+.dim .pin, .leaflet-marker-icon.dim { opacity: .35; }
+.pstep { padding: 10px 0 4px; }
+.pstep h4 { display: flex; align-items: center; gap: 10px; margin: 2px 0 6px; font-size: 19px; }
+.pstep p { margin: 6px 0; }
+.pstep .pfrom { color: var(--ink-2); }
+.pstep .pl { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 15px; font-weight: 600; }
+.pstep .pl a { padding: 8px 0; }
+.pnav { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.pnav span { font: 600 16px/1 var(--font-num); color: var(--ink-2); }
+.pover { list-style: none; margin: 0; padding: 0; }
+.pover li + li { border-top: 1px solid var(--grid); }
+.pover button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 6px 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.pover button > span:nth-child(2) { flex: 1; min-width: 0; }
+.pover small { display: block; font-size: 13px; color: var(--ink-2); }
+.pmini { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; max-width: 45%; font-size: 13px; color: var(--ink-2); }
+.lbadge { display: inline-block; padding: 1px 7px; border-radius: 4px; font: 600 13px/1.5 var(--font); box-shadow: inset 0 0 0 1px rgba(20, 33, 61, .25); }
+.plegs { list-style: none; margin: 8px 0; padding: 0; }
+.plegs li { padding: 6px 0 6px 12px; border-left: 5px solid var(--lc); }
+.plegs li.w { border-left: 5px dotted var(--ink-2); }

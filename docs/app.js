@@ -599,6 +599,7 @@ function openTab(id, m) {
   $$("[data-mtab]").forEach((x) => x.setAttribute("aria-pressed", x.dataset.mtab === m));
   $$(".mod").forEach((x) => (x.hidden = x.dataset.mod !== m));
   if (m === "travel") { drawRoute(); drawTrend(); }
+  if (m === "itinerary") drawPlanMap(S.trips.find((x) => x.id === id));
 }
 
 /* ---------- gezi planı ---------- */
@@ -667,18 +668,156 @@ function planHtml(t, r) {
     if (done.stays.length > 1) html += `<div class="seg htabs" role="group" aria-label="Şehir">${done.stays.map((x, i) => `<button type="button" data-ptab="${i}" aria-pressed="${i === sel}">${esc(x.label)}</button>`).join("")}</div>`;
     if (s.error) html += `<p class="banner">${esc(s.error)}</p>`;
     if (s.notes?.length) html += `<ul class="pnotes">${s.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>`;
-    s.days.forEach((d, i) => {
-      if (!d.items.length) return;
-      html += `<details class="pday" ${i === 0 ? "open" : ""}><summary><b>${fmtDate(d.date)} ${fmtDow(d.date)}</b> <span>${esc(d.theme || `${d.items.filter((x) => ["sight", "outlet", "trip"].includes(x.kind)).length} durak`)}</span></summary><ol>${d.items.map(planItem).join("")}</ol></details>`;
-    });
+    const days = s.days.filter((d) => d.items.length);
+    if (days.length) {
+      const di = Math.min(S.planDay?.[t.id] || 0, days.length - 1), d = days[di];
+      html += `<div class="pdays" role="group" aria-label="Gün">${days.map((x, i) => `<button type="button" data-pday="${i}" aria-pressed="${i === di}"><b>${parseISO(x.date).getUTCDate()}</b>${fmtDow(x.date)}</button>`).join("")}</div>
+        <h4 class="ptheme">${fmtDate(d.date)} ${fmtDow(d.date)}${d.theme ? `: ${esc(d.theme)}` : ""}</h4>
+        <div class="pmap" id="pmap" role="region" aria-label="Günün haritası"></div>
+        <div class="pstep" id="pstep" aria-live="polite"></div>
+        <details class="pday" ${S.planText ? "open" : ""}><summary><b>Yazılı plan</b></summary><ol>${d.items.map(planItem).join("")}</ol></details>`;
+    }
     if (s.wikivoyage) html += `<p class="hmeta">Yer bilgileri: <a href="https://en.wikivoyage.org/wiki/${encodeURIComponent(s.wikivoyage)}" target="_blank" rel="noopener">Wikivoyage</a> (CC BY-SA), Wikidata, © OpenStreetMap katkıcıları. Ulaşım: Transitous.</p>`;
   }
   return html + `</section>`;
 }
 
+/* ---------- günün haritası ---------- */
+let leaflet = null;
+function loadLeaflet() {
+  leaflet = leaflet || new Promise((ok, no) => {
+    const c = document.createElement("link"); c.rel = "stylesheet"; c.href = "vendor/leaflet/leaflet.css"; document.head.append(c);
+    const e = document.createElement("script"); e.src = "vendor/leaflet/leaflet.js"; e.onload = () => ok(window.L);
+    e.onerror = () => { leaflet = null; no(new Error("Harita yüklenemedi")); };
+    document.head.append(e);
+  });
+  return leaflet;
+}
+function decodeLine(str) {
+  const out = []; let i = 0, la = 0, lo = 0;
+  const next = () => { let b, sh = 0, r = 0; do { b = str.charCodeAt(i++) - 63; r |= (b & 31) << sh; sh += 5; } while (b >= 32); return r & 1 ? ~(r >> 1) : r >> 1; };
+  while (i < str.length) { la += next(); lo += next(); out.push([la / 1e5, lo / 1e5]); }
+  return out;
+}
+const MODE_COLOR = { "metro": "#1d5fa8", "tramvay": "#b07a00", "otobüs": "#1f7a5c", "vapur": "#3a7ca5", "taksi": "#8a5a00" };
+const lineColor = (l) => l.c && l.c !== "#ffffff" ? l.c : MODE_COLOR[l.m] || "#6b3fa0";
+const STOP_KINDS = ["sight", "outlet", "trip"];
+
+// Günü "durak + oraya nasıl gidilir" adımlarına çevirir.
+function daySteps(d, s) {
+  const base = [s.lat, s.lng], hotel = s.hotel || "Şehir merkezi";
+  const steps = []; let from = { name: hotel, pos: base }, move = null, n = 0;
+  const first = d.items[0];
+  d.items.forEach((x, i) => {
+    if (x.kind === "move") {
+      move = x;
+      if (x.name === "Otele geçiş" || x.name === "Şehir merkezine geçiş") { if (first.kind === "arrive") from = { name: "Havalimanı ya da gar", pos: x.pa }; steps.push({ mark: "H", name: hotel, pos: base, from, move, a: x.b, kind: "hotel", far: true }); from = { name: hotel, pos: base }; move = null; }
+      else if (x.name === "Otele dönüş" || x.name === "Şehre dönüş") { steps.push({ mark: "H", name: x.name, pos: base, from, move, a: x.b, kind: "hotel" }); from = { name: hotel, pos: base }; move = null; }
+      else if (x.name === "Havalimanına geçiş" || x.name === "Gara geçiş") { steps.push({ mark: x.name[0] === "H" ? "✈" : "G", name: x.name[0] === "H" ? "Havalimanı" : "Gar", pos: x.pb, from, move, a: x.b, kind: "depart", far: true }); move = null; }
+    } else if (STOP_KINDS.includes(x.kind)) {
+      n++;
+      const pos = [x.lat, x.lng];
+      steps.push({ mark: String(n), name: x.name, pos, from, move, a: x.a, b: x.b, kind: x.kind, item: x });
+      from = { name: `${n}. ${x.name}`, pos }; move = null;
+    } else if (x.kind === "meal" || x.kind === "free") {
+      if (steps.length) (steps[steps.length - 1].after = steps[steps.length - 1].after || []).push(x);
+    }
+  });
+  return steps;
+}
+const stepLegs = (st) => st.move?.legs?.length ? st.move.legs : st.move ? [{ m: /^Yürüyerek/.test(st.move.text || "") ? "yürüyüş" : "toplu taşıma" }] : [{ m: "yürüyüş", min: 2 }];
+const HHMM = (a, b) => { const m = (x) => Number(x.slice(0, 2)) * 60 + Number(x.slice(3)); return (m(b) - m(a) + 1440) % 1440; };
+
+function stepHtml(steps, k) {
+  const nav = (k >= 0) ? `<div class="pnav"><button type="button" class="btn" data-pstep="${k - 1}">${k === 0 ? "Tüm gün" : "Önceki"}</button><span>${k + 1} / ${steps.length}</span><button type="button" class="btn" data-pstep="${k + 1 < steps.length ? k + 1 : -1}">${k + 1 < steps.length ? "Sonraki" : "Tüm gün"}</button></div>` : "";
+  if (k < 0) {
+    return `<ol class="pover">${steps.map((s, i) => `<li><button type="button" data-pstep="${i}"><i class="pin ${s.kind}">${s.mark}</i><span><b>${esc(s.name)}</b><small>${esc(s.a)}${s.b ? `–${esc(s.b)}` : ""}</small></span>
+      <span class="pmini">${stepLegs(s).filter((l, _, a) => l.m !== "yürüyüş" || a.length === 1).map((l) => l.m === "yürüyüş" ? `${s.move ? HHMM(s.move.a, s.move.b) : 2} dk yürü` : badge(l)).join(" ")}</span></button></li>`).join("")}</ol>`;
+  }
+  const s = steps[k], x = s.item || {}, m = s.move;
+  const legs = stepLegs(s).map((l) => l.m === "yürüyüş" ? `<li class="w"><b>Yürü</b>${l.min ? ` ${l.min} dk` : ""}</li>`
+    : `<li style="--lc:${lineColor(l)}">${badge(l)} ${l.from ? `<b>${esc(l.from)}</b> durağından bin${l.head ? `, ${esc(l.head)} yönü` : ""}<br><b>${esc(l.to)}</b> durağında in${l.min ? `, ${l.min} dk` : ""}` : `${l.min ? `yaklaşık ${l.min} dk` : ""} (hat bilgisi yok)`}</li>`).join("");
+  return `${nav}<p class="pfrom">${esc(s.from.name)} <span aria-hidden="true">→</span></p>
+    <h4><i class="pin ${s.kind}">${s.mark}</i> ${esc(s.name)}</h4>
+    <p class="ld">${m ? `${esc(m.a)} çıkış, ${esc(m.b)} varış, ${HHMM(m.a, m.b)} dk` : "Hemen yanında"}${m && /tahmini/.test(m.text || "") ? " (tahmini)" : ""}</p>
+    <ol class="plegs">${legs}</ol>
+    ${s.b ? `<p><b>${esc(s.a)}–${esc(s.b)}</b> burada. ${esc(x.text || "")}</p>` : ""}
+    ${x.hours ? `<p class="ld">Açık: ${esc(x.hours)}</p>` : ""}
+    ${(s.after || []).map((y) => `<p><b>${esc(y.a)}</b> ${esc(y.name)}${y.text ? `: ${esc(y.text)}` : ""}</p>`).join("")}
+    <div class="pl">${m?.link ? `<a href="${esc(m.link)}" target="_blank" rel="noopener">Google Haritalar'da yol tarifi</a>` : ""}${x.url && /^https?:/.test(x.url) ? `<a href="${esc(x.url)}" target="_blank" rel="noopener">${s.kind === "trip" ? "Rehber" : "Resmi site"}</a>` : ""}</div>`;
+}
+const badge = (l) => `<span class="lbadge" style="background:${lineColor(l)};color:${l.c && l.tc ? l.tc : "#fff"}">${esc([l.line, l.m].filter(Boolean).join(" "))}</span>`;
+
+let pmap = null;
+async function drawPlanMap(t) {
+  const box = $("#pmap"), panel = $("#pstep");
+  if (!box || box.closest("[hidden]") || box.dataset.ready) return;
+  box.dataset.ready = "1";
+  const done = S.plans.plans[t.id], s = done.stays[Math.min(S.planTab?.[t.id] || 0, done.stays.length - 1)];
+  const days = s.days.filter((d) => d.items.length), d = days[Math.min(S.planDay?.[t.id] || 0, days.length - 1)];
+  const steps = daySteps(d, s);
+  let L = null;
+  const groups = [];
+  let map = null, all = null;
+  const select = (k, pan = true) => {
+    panel.innerHTML = stepHtml(steps, k);
+    $$("[data-pstep]", panel).forEach((b) => (b.onclick = () => select(Number(b.dataset.pstep))));
+    if (!map) return;
+    groups.forEach((g, i) => {
+      const on = k < 0 || i === k;
+      g.lines.forEach((l) => l.setStyle({ opacity: on ? l.options.o0 : 0.18 }));
+      g.marker?.getElement()?.classList.toggle("dim", !(on || i === k - 1));
+      g.marker?.setZIndexOffset(i === k ? 1000 : 0);
+      if (i === k) g.lines.forEach((l) => l.bringToFront());
+    });
+    const b = k < 0 ? all : groups[k].bounds;
+    if (pan && b.isValid()) map.fitBounds(b, { padding: [34, 34], maxZoom: 16, animate: !matchMedia("(prefers-reduced-motion: reduce)").matches });
+  };
+  select(-1, false);
+  try { L = await loadLeaflet(); } catch (e) { box.textContent = `${e.message}. İnternet bağlantını kontrol et.`; return; }
+  if (!document.contains(box)) return;
+  pmap?.remove();
+  map = pmap = L.map(box, { scrollWheelZoom: false, zoomControl: true, attributionControl: true });
+  map.attributionControl.setPrefix(false);
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(map);
+  all = L.latLngBounds([]);
+  map.setView([s.lat, s.lng], 13);
+  const seen = new Set();
+  steps.forEach((st, i) => {
+    const g = { lines: [], bounds: L.latLngBounds([]) };
+    const straight = [st.from.pos, st.pos].filter((p) => p && p[0] != null);
+    const legs = stepLegs(st), drawn = legs.some((l) => l.g);
+    const add = (pts, l) => {
+      const walk = l.m === "yürüyüş";
+      if (!walk) g.lines.push(L.polyline(pts, { color: "#fff", weight: 9, opacity: 0.9, o0: 0.9, interactive: false }).addTo(map));
+      g.lines.push(L.polyline(pts, walk ? { color: "#14213d", weight: 4, dashArray: "1 8", lineCap: "round", opacity: 0.9, o0: 0.9 } : { color: lineColor(l), weight: 5, opacity: 1, o0: 1, ...(l.g ? {} : { dashArray: "10 8" }) }).addTo(map).on("click", () => select(i)));
+      pts.forEach((p) => g.bounds.extend(p));
+    };
+    if (drawn) legs.forEach((l) => l.g && add(decodeLine(l.g), l));
+    else if (straight.length === 2) add(straight, legs.find((l) => l.m !== "yürüyüş") || legs[0]);
+    straight.forEach((p) => g.bounds.extend(p));
+    if (st.pos && st.pos[0] != null) {
+      const key = st.mark === "H" ? "H" : i;
+      if (!seen.has(key)) {
+        seen.add(key);
+        g.marker = L.marker(st.pos, { icon: L.divIcon({ className: "", html: `<i class="pin ${st.kind}">${st.mark}</i>`, iconSize: [30, 30], iconAnchor: [15, 15] }), title: st.name, alt: st.name, keyboard: true }).addTo(map).on("click", () => select(i));
+      }
+      if (!st.far) all.extend(st.pos);
+    }
+    groups.push(g);
+  });
+  if (!seen.has("H") && s.lat) L.marker([s.lat, s.lng], { icon: L.divIcon({ className: "", html: `<i class="pin hotel">H</i>`, iconSize: [30, 30], iconAnchor: [15, 15] }), title: s.hotel || "Şehir merkezi" }).addTo(map);
+  if (s.lat) all.extend([s.lat, s.lng]);
+  if (steps.every((x) => x.far)) groups.forEach((g) => all.extend(g.bounds));
+  select(-1);
+}
+
 function bindPlan(t, r) {
   const redraw = () => { $("#itin").innerHTML = planHtml(t, r); bindPlan(t, r); };
-  $$("[data-ptab]").forEach((b) => (b.onclick = () => { (S.planTab = S.planTab || {})[t.id] = Number(b.dataset.ptab); redraw(); }));
+  drawPlanMap(t);
+  $$("[data-pday]").forEach((b) => (b.onclick = () => { (S.planDay = S.planDay || {})[t.id] = Number(b.dataset.pday); const x = b.parentElement.scrollLeft; redraw(); $(".pdays").scrollLeft = x; }));
+  const txt = $(".pday"); if (txt) txt.ontoggle = () => { S.planText = txt.open; };
+  $$("[data-ptab]").forEach((b) => (b.onclick = () => { (S.planTab = S.planTab || {})[t.id] = Number(b.dataset.ptab); if (S.planDay) S.planDay[t.id] = 0; redraw(); }));
   $$("[data-gohotel]").forEach((b) => (b.onclick = () => { S.hotelTab[t.id] = Number(b.dataset.gohotel); $("#hotels").innerHTML = hotelsHtml(t, r); bindHotelTabs(t, r); openTab(t.id, "hotels"); scrollTo(0, 0); }));
   $$("[data-ptime]").forEach((el) => (el.onchange = () => {
     const all = store.get("radar.planTimes", {});

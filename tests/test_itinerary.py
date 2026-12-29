@@ -30,7 +30,7 @@ class Finder:
 
 
 class Router:
-    def go(self, a, b, when, tz=None):
+    def go(self, a, b, when, tz=None, arrive_by=False):
         return {"min": 60 if abs(a[0] - b[0]) > 0.3 else 12, "how": "metro", "link": "x"}
 
     def timezone(self, *a):
@@ -134,3 +134,32 @@ def test_trip_without_travel(tmp_path):
     t = run(tmp_path, mock=True, notify=False)["trips"][0]
     assert t["fixed"]["end"] == "2027-04-13"
     assert [(s["checkin"], s["checkout"]) for s in t["hotel_stays"]] == [("2027-04-10", "2027-04-12"), ("2027-04-12", "2027-04-13")]
+
+
+def test_shape_roundtrip():
+    pts = [(47.5, 19.05), (47.50001, 19.0505), (47.5, 19.051), (47.51, 19.06)]
+    back = I.decode(I.encode(pts), 5)
+    assert all(abs(a - b) < 1e-5 for p, q in zip(pts, back) for a, b in zip(p, q))
+    assert I.simplify(pts, 6) == [pts[0], pts[2], pts[3]]  # 1 metrelik sapma atılır
+
+
+def test_airport_transfer_uses_route():
+    class F(Finder):
+        def airport(self, code):
+            assert code == "BUD"
+            return (47.43, 19.25)
+
+    class R(Router):
+        def go(self, a, b, when, tz=None, arrive_by=False):
+            if a == (47.43, 19.25):
+                return {"min": 40, "how": "100E otobüs", "link": "l", "pa": [1, 2], "pb": [3, 4], "legs": [{"m": "otobüs", "line": "100E", "min": 35}]}
+            if b == (47.43, 19.25):
+                assert arrive_by and when == datetime(2027, 3, 9, 2, 30)
+                return {"min": 80, "est": True, "how": "?", "link": "l", "legs": []}
+            return super().go(a, b, when, tz)
+    s = {**STAY, "in_text": "AJet, VF109, ESB → BUD", "out_text": "Wizz, W6, BUD → IST", "hotel": {**STAY["hotel"], "airport": {"transit": 47, "taxi": 26}}}
+    p = I.make({"stays": [s]}, NOW, F(), R(), None)["stays"][0]
+    mv = next(i for i in p["days"][0]["items"] if i["kind"] == "move")
+    assert mv["b"] == "15:15" and mv["legs"][0]["line"] == "100E"
+    out = p["days"][-1]["items"][1]
+    assert out["legs"] == [{"m": "taksi", "min": 26}] and out["a"] == "01:54"

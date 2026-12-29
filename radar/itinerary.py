@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import time
@@ -22,7 +23,7 @@ import requests
 from .places import PlaceFinder, PlacesError, km
 from .providers.base import log
 
-VERSION = 1
+VERSION = 2
 DAY_START, DAY_END = (9, 0), (21, 30)
 FLIGHT_EXIT, FLIGHT_EARLY = 60, 150  # inişten çıkışa, kalkıştan önce havalimanında (dk)
 TRAIN_EXIT, TRAIN_EARLY = 15, 30
@@ -82,31 +83,142 @@ def hours_of(p: dict, day: date):
 
 
 # ------------------------------------------------------------------ ulaşım
+def colour(c) -> str | None:
+    c = str(c or "").lstrip("#")
+    return "#" + c.lower() if re.fullmatch(r"[0-9a-fA-F]{6}", c) else None
+
+
+def decode(points: str, precision: int = 7) -> list[tuple[float, float]]:
+    out, i, lat, lng, f = [], 0, 0, 0, 10 ** precision
+    while i < len(points):
+        d = []
+        for _ in range(2):
+            shift = res = 0
+            while True:
+                b = ord(points[i]) - 63
+                i += 1
+                res |= (b & 31) << shift
+                shift += 5
+                if b < 32:
+                    break
+            d.append(~(res >> 1) if res & 1 else res >> 1)
+        lat, lng = lat + d[0], lng + d[1]
+        out.append((lat / f, lng / f))
+    return out
+
+
+def encode(pts: list[tuple[float, float]]) -> str:
+    out, last = [], (0, 0)
+    for p in pts:
+        cur = (round(p[0] * 1e5), round(p[1] * 1e5))
+        for a, b in zip(cur, last):
+            v = a - b
+            v = ~(v << 1) if v < 0 else v << 1
+            while v >= 32:
+                out.append(chr((32 | (v & 31)) + 63))
+                v >>= 5
+            out.append(chr(v + 63))
+        last = cur
+    return "".join(out)
+
+
+def simplify(pts: list, tol: float) -> list:
+    """Douglas–Peucker (metre). Dosya küçük kalsın diye yolun gözle görülmeyen ayrıntıları atılır."""
+    if len(pts) < 3:
+        return pts
+    kx = 111320 * math.cos(math.radians(pts[0][0]))
+    xy = [(p[1] * kx, p[0] * 110540) for p in pts]
+    keep, stack = {0, len(pts) - 1}, [(0, len(pts) - 1)]
+    while stack:
+        a, b = stack.pop()
+        (x1, y1), (x2, y2) = xy[a], xy[b]
+        dx, dy = x2 - x1, y2 - y1
+        n = dx * dx + dy * dy
+        far, idx = tol, None
+        for i in range(a + 1, b):
+            x, y = xy[i]
+            t = max(0, min(1, ((x - x1) * dx + (y - y1) * dy) / n)) if n else 0
+            d = math.hypot(x - x1 - t * dx, y - y1 - t * dy)
+            if d > far:
+                far, idx = d, i
+        if idx is not None:
+            keep.add(idx)
+            stack += [(a, idx), (idx, b)]
+    return [pts[i] for i in sorted(keep)]
+
+
+def shape(legs: list[dict]) -> str:
+    """Bacakların çizgisi; uzun yolda daha kaba, şehir içinde ayrıntılı."""
+    pts = []
+    for lg in legs:
+        g = lg.get("legGeometry") or {}
+        if g.get("points"):
+            pts += decode(g["points"], g.get("precision") or 7)
+    if len(pts) < 2:
+        return ""
+    return encode(simplify(pts, max(6, km(pts[0], pts[-1]) * 1.5)))
+
+
 class Router:
     """İki nokta arası ulaşım: yakınsa yürüme, değilse Transitous'tan gerçek sefer, o da yoksa tahmin."""
     URL = "https://api.transitous.org/api/v1/plan"
 
-    def __init__(self, max_calls: int = 160, today: date | None = None):
+    def __init__(self, max_calls: int = 320, today: date | None = None):
         self.today = today or date.today()
         self.used_reference = False
+        self.walks: dict = {}
         self.s = requests.Session()
         self.s.headers["User-Agent"] = "bilet-radari/1.0 (kisisel kullanim; https://github.com/serhatarslnx/bilet-radari)"
         self.left = max_calls
         self.errors = 0
 
-    def go(self, a: tuple, b: tuple, when: datetime, tz: str | None = None) -> dict:
+    def go(self, a: tuple, b: tuple, when: datetime, tz: str | None = None, arrive_by: bool = False) -> dict:
+        """a→b. arrive_by: `when` varılması gereken an. Dönen `legs` haritada çizilecek adımlardır."""
         d = km(a, b)
         walk = max(2, round(d * 1.3 / 4.6 * 60))
         link = f"https://www.google.com/maps/dir/?api=1&origin={a[0]:.5f},{a[1]:.5f}&destination={b[0]:.5f},{b[1]:.5f}&travelmode="
+        ends = {"pa": [round(a[0], 5), round(a[1], 5)], "pb": [round(b[0], 5), round(b[1], 5)]}
+
+        def on_foot():
+            w = self._walk(a, b) if walk > 2 else None
+            m = w["min"] if w and w["min"] < walk * 2.5 else walk
+            return {"min": m, "how": f"Yürüyerek {m} dk", "mode": "walk", "link": link + "walking", **ends,
+                    "legs": [w["leg"] if w and m == w["min"] else {"m": "yürüyüş", "min": m}]}
         if walk <= 20:
-            return {"min": walk, "how": f"Yürüyerek {walk} dk", "mode": "walk", "link": link + "walking"}
-        r = self._transit(a, b, when, tz) if self.left > 0 and self.errors < 4 else None
+            return on_foot()
+        r = self._transit(a, b, when, tz, arrive_by)
         if r and r["min"] < walk + 10:
-            return {**r, "link": link + "transit"}
+            return {**r, **ends, "link": link + "transit"}
         if walk <= 35:
-            return {"min": walk, "how": f"Yürüyerek {walk} dk", "mode": "walk", "link": link + "walking"}
+            return on_foot()
         est = round(12 + d * (3 if d < 15 else 1.3) + (0 if d < 15 else 25))
-        return {"min": est, "how": f"Toplu taşıma, yaklaşık {est} dk (tahmini)", "mode": "transit", "est": True, "link": link + "transit"}
+        return {"min": est, "how": f"Toplu taşıma, yaklaşık {est} dk (tahmini)", "mode": "transit", "est": True,
+                "link": link + "transit", **ends, "legs": [{"m": "toplu taşıma", "min": est}]}
+
+    def _get(self, params: dict) -> dict | None:
+        if self.left <= 0 or self.errors >= 4:
+            return None
+        self.left -= 1
+        time.sleep(0.4)
+        try:
+            r = self.s.get(self.URL, timeout=40, params=params)
+            r.raise_for_status()
+            return r.json()
+        except (requests.RequestException, ValueError) as e:
+            self.errors += 1
+            log.warning("ulaşım: %s", type(e).__name__)
+            return None
+
+    def _walk(self, a, b) -> dict | None:
+        key = tuple(round(x, 4) for x in (*a, *b))
+        if key not in self.walks:
+            j = self._get({"fromPlace": f"{a[0]},{a[1]}", "toPlace": f"{b[0]},{b[1]}", "directModes": "WALK", "transitModes": ""})
+            it = ((j or {}).get("direct") or [None])[0]
+            self.walks[key] = None
+            if it:
+                m = max(1, round(it["duration"] / 60))
+                self.walks[key] = {"min": m, "leg": {"m": "yürüyüş", "min": m, "g": shape(it["legs"])}}
+        return self.walks[key]
 
     def timezone(self, name: str, pos: tuple) -> str | None:
         try:
@@ -116,7 +228,7 @@ class Router:
         except (requests.RequestException, ValueError, KeyError, TypeError):
             return None
 
-    def _transit(self, a, b, when, tz) -> dict | None:
+    def _transit(self, a, b, when, tz, arrive_by=False) -> dict | None:
         from zoneinfo import ZoneInfo
         if (when.date() - self.today).days > 30:
             # şehir içi tarifeler genelde birkaç hafta öncesinden yayımlanıyor: aynı haftanın gününde yakın bir tarih
@@ -125,36 +237,35 @@ class Router:
             when = datetime.combine(ref, when.time())
             self.used_reference = True
         local = when.replace(tzinfo=ZoneInfo(tz or "Europe/Berlin"))
-        self.left -= 1
-        time.sleep(0.4)
-        try:
-            r = self.s.get(self.URL, timeout=40, params={
-                "fromPlace": f"{a[0]},{a[1]}", "toPlace": f"{b[0]},{b[1]}", "numItineraries": 3,
-                "time": local.astimezone(ZoneInfo("UTC")).strftime("%Y-%m-%dT%H:%M:%SZ")})
-            r.raise_for_status()
-            its = r.json().get("itineraries") or []
-        except (requests.RequestException, ValueError) as e:
-            self.errors += 1
-            log.warning("ulaşım: %s", type(e).__name__)
-            return None
+        j = self._get({"fromPlace": f"{a[0]},{a[1]}", "toPlace": f"{b[0]},{b[1]}", "numItineraries": 3,
+                       **({"arriveBy": "true"} if arrive_by else {}),
+                       "time": local.astimezone(ZoneInfo("UTC")).strftime("%Y-%m-%dT%H:%M:%SZ")})
         best = None
-        for it in its:
+        for it in (j or {}).get("itineraries") or []:
             try:
-                end = datetime.fromisoformat(it["endTime"].replace("Z", "+00:00"))
-                mins = round((end - local).total_seconds() / 60)
-                parts = []
+                edge = datetime.fromisoformat(it["startTime" if arrive_by else "endTime"].replace("Z", "+00:00"))
+                mins = round(abs((edge - local).total_seconds()) / 60)
+                parts, legs = [], []
+                if any(lg.get("mode") == "AIRPLANE" for lg in it["legs"]):
+                    continue
                 for lg in it["legs"]:
+                    dur = max(1, round(lg["duration"] / 60))
                     if lg.get("mode") == "WALK":
+                        if lg["duration"] >= 60:
+                            legs.append({"m": "yürüyüş", "min": dur, "g": shape([lg])})
                         continue
                     kind = MODE_TR.get(lg["mode"], "tren")
                     line = " ".join((lg.get("routeShortName") or lg.get("displayName") or "").split())
                     if re.fullmatch(r"\d{5,}", line):
                         line = ""  # iç sefer numarası, yolcuya bir şey anlatmıyor
                     parts.append(f"{line} {kind}".strip() + f" ({lg['from']['name']} → {lg['to']['name']})")
+                    legs.append({"m": kind, "line": line, "c": colour(lg.get("routeColor")), "tc": colour(lg.get("routeTextColor")),
+                                 "from": lg["from"]["name"], "to": lg["to"]["name"], "min": dur, "g": shape([lg]),
+                                 "head": lg.get("headsign") or ""})
             except (KeyError, ValueError):
                 continue
             if parts and mins > 0 and (best is None or mins < best["min"]):
-                best = {"min": mins, "how": f"{', sonra '.join(parts)}, {mins} dk", "mode": "transit"}
+                best = {"min": mins, "how": f"{', sonra '.join(parts)}, {mins} dk", "mode": "transit", "legs": legs}
         return best if best and best["min"] < 300 else None
 
 
@@ -312,6 +423,10 @@ def windows(stay: dict, transfer_in: int, transfer_out: int) -> tuple[list[dict]
     return days, marks
 
 
+def path(go: dict) -> dict:
+    return {k: go.get(k) for k in ("legs", "pa", "pb")}
+
+
 def _key(p):
     return p.get("qid") or p["name"]
 
@@ -395,7 +510,7 @@ class StayPlanner:
         if marks["leave"].hour < 6 and marks["leave"].date() == marks["depart"].date():
             self.notes.append(f"Dönüş için gece {marks['leave']:%H:%M} gibi yola çıkman gerekiyor. O saatte toplu taşıma seyrek olabilir; önceki gün gece hatlarını ya da taksiyi kontrol et.")
         return {"label": s["label"], "arrive": s["arrive"], "depart": s["depart"], "hotel": hotel and hotel["name"],
-                "lat": guide["lat"], "lng": guide["lng"], "wikivoyage": guide["title"], "ai": model,
+                "lat": round(self.base[0], 5), "lng": round(self.base[1], 5), "wikivoyage": guide["title"], "ai": model,
                 "days": out_days, "notes": self.notes}
 
     # ---- seçim
@@ -442,6 +557,26 @@ class StayPlanner:
         s = self.stay
         mode = s.get("in_mode" if way == "in" else "out_mode")
         if mode == "flight":
+            arr, dep = datetime.fromisoformat(s["arrive"]), datetime.fromisoformat(s["depart"])
+            codes = re.findall(r"\b[A-Z]{3}\b", (s.get("in_text" if way == "in" else "out_text") or "").rsplit(",", 1)[-1])
+            code = codes[-1 if way == "in" else 0] if len(codes) == 2 else None
+            try:
+                pos = self.finder.airport(code) if code else None
+            except PlacesError:
+                pos = None
+            if pos and km(pos, self.base) < 150:
+                go = (self.router.go(pos, self.base, arr + timedelta(minutes=FLIGHT_EXIT), self.tz) if way == "in" else
+                      self.router.go(self.base, pos, dep - timedelta(minutes=FLIGHT_EARLY), self.tz, True))
+                if not go.get("est") and go["min"] <= 180:
+                    return go
+                taxi = ((hotel or {}).get("airport") or {}).get("taxi")
+                if way == "out" and taxi and (dep.hour < 9 or dep.hour >= 23):
+                    return {**go, "min": taxi + 10, "how": f"Taksi, yaklaşık {taxi} dk. Bu saat için toplu taşıma seferi bulunamadı.",
+                            "legs": [{"m": "taksi", "min": taxi}]}
+                m = ((hotel or {}).get("airport") or {}).get("transit")
+                if m:
+                    return {**go, "min": m, "how": f"Toplu taşımayla yaklaşık {m} dk", "legs": [{"m": "toplu taşıma", "min": m}]}
+                return go
             m = ((hotel or {}).get("airport") or {}).get("transit")
             return {"min": m or 55, "how": f"Toplu taşımayla yaklaşık {m or 55} dk" + ("" if m else " (tahmini)"), "est": not m}
         return {"min": 30, "how": "Toplu taşıma ya da yürüyerek yaklaşık 30 dk (tahmini)", "est": True}
@@ -450,7 +585,7 @@ class StayPlanner:
         fl = self.stay.get("in_mode") == "flight"
         if self.stay.get("in_mode"):
             self._add(row, m["arrive"], m["out_station"], "arrive", "İniş, pasaport ve bagaj" if fl else "Şehre varış", text=self.stay.get("in_text"))
-        self._add(row, m["out_station"], m["at_hotel"], "move", "Otele geçiş" if hotel else "Şehir merkezine geçiş", text=tin["how"])
+        self._add(row, m["out_station"], m["at_hotel"], "move", "Otele geçiş" if hotel else "Şehir merkezine geçiş", text=tin["how"], link=tin.get("link"), **path(tin))
         self._add(row, m["at_hotel"], m["ready"], "hotel", (hotel or {}).get("name") or "Konaklama yeri", text="Giriş saati gelmediyse valizi bırak.")
 
     def _departure(self, row, m, tout, hotel):
@@ -458,7 +593,7 @@ class StayPlanner:
         a = m["leave"] - timedelta(minutes=20)
         self._add(row, a, m["leave"], "hotel", "Otelden ayrılış" if hotel else "Dönüş hazırlığı", text="Valizi al.")
         if self.stay.get("out_mode"):
-            self._add(row, m["leave"], m["be_there"], "move", "Havalimanına geçiş" if fl else "Gara geçiş", text=tout["how"])
+            self._add(row, m["leave"], m["be_there"], "move", "Havalimanına geçiş" if fl else "Gara geçiş", text=tout["how"], link=tout.get("link"), **path(tout))
             self._add(row, m["be_there"], m["depart"], "depart", "Uçuş" if fl else "Kalkış", text=self.stay.get("out_text"))
 
     def _meal(self, row, st, name, minutes, food=""):
@@ -492,7 +627,7 @@ class StayPlanner:
         if b > end:
             return False
         if go["min"] > 2:
-            self._add(row, a - timedelta(minutes=go["min"]), a, "move", "", text=go["how"], link=go["link"])
+            self._add(row, a - timedelta(minutes=go["min"]), a, "move", "", text=go["how"], link=go["link"], **path(go))
         self.used.add(_key(p))
         hours = p.get("osm_hours") or p.get("hours")
         self._add(row, a, b, kind, p.get("name_tr") or p["name"], orig=p["name"] if p.get("name_tr") and p["name_tr"] != p["name"] else None,
@@ -548,7 +683,7 @@ class StayPlanner:
         self.pool += [p for p in late if _key(p) not in self.used]
         if row["items"] and row["items"][-1]["kind"] not in ("hotel",) and km(st["pos"], self.base) > 0.2:
             go = self.router.go(st["pos"], self.base, st["t"], self.tz)
-            self._add(row, st["t"], st["t"] + timedelta(minutes=go["min"]), "move", "Otele dönüş", text=go["how"], link=go["link"])
+            self._add(row, st["t"], st["t"] + timedelta(minutes=go["min"]), "move", "Otele dönüş", text=go["how"], link=go["link"], **path(go))
 
     def _trip_day(self, row, d, trip):
         day = d["date"]
@@ -557,7 +692,7 @@ class StayPlanner:
         row["trip"] = True
         go, pos = trip["go"], (trip["lat"], trip["lng"])
         st = {"t": mk(8, 30) + timedelta(minutes=go["min"]), "pos": pos}
-        self._add(row, mk(8, 30), st["t"], "move", f"{trip['name_tr']} yolu", text=go["how"], link=go["link"])
+        self._add(row, mk(8, 30), st["t"], "move", f"{trip['name_tr']} yolu", text=go["how"], link=go["link"], **path(go))
         self.used.add(_key(trip))
         self._add(row, st["t"], st["t"] + timedelta(minutes=20), "trip", trip["name_tr"], text=trip["why"], url=trip.get("url"), lat=round(pos[0], 5), lng=round(pos[1], 5))
         st["t"] += timedelta(minutes=20)
@@ -577,7 +712,7 @@ class StayPlanner:
         if leave - st["t"] > timedelta(minutes=30):
             self._add(row, st["t"], leave, "free", "Serbest gezi", text="Merkezde yürüyüş ve mola.")
         back = leave + timedelta(minutes=ret["min"])
-        self._add(row, leave, back, "move", "Şehre dönüş", text=ret["how"], link=ret["link"])
+        self._add(row, leave, back, "move", "Şehre dönüş", text=ret["how"], link=ret["link"], **path(ret))
         if back <= mk(21, 30):
             st["t"] = max(back, mk(18, 45))
             self._meal(row, st, "Akşam yemeği", 70)

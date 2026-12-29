@@ -193,6 +193,17 @@ class PlaceFinder:
             raise PlacesError(f"{names[0]} bulunamadı")
         return best[1]
 
+    def airport(self, code: str) -> tuple[float, float] | None:
+        hits = self._json(WD, {"action": "query", "list": "search", "srsearch": f"haswbstatement:P238={code}", "format": "json"})
+        ids = [x["title"] for x in (hits.get("query") or {}).get("search") or []][:3]
+        for e in self.entities(ids, "claims").values() if ids else []:
+            try:
+                c = e["claims"]["P625"][0]["mainsnak"]["datavalue"]["value"]
+                return c["latitude"], c["longitude"]
+            except (KeyError, IndexError):
+                continue
+        return None
+
     def pages(self, titles: list[str]) -> dict:
         out = {}
         for i in range(0, len(titles), 20):
