@@ -194,7 +194,7 @@ def describe(ai, finder, label: str, days: list[dict], centre, hours_of) -> dict
                 row.update({k: x for k, x in hit.items() if x}, ok=True, walk=max(1, round(km(pos, (hit["lat"], hit["lng"])) * 1300 / 77)))
                 good.append(row)
             good.sort(key=lambda v: v["walk"] > 20)
-            good = [v for v in good if v["walk"] <= 30] or good[:1]
+            good = [v for v in good if v["walk"] <= 30] or ([] if loose else good[:1])
             pick = (good + loose)[:3 if len(good) >= 3 else max(2, len(good))]
             used |= {norm(v["name"]) for v in pick}
             if pick:

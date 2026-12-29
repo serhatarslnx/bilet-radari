@@ -245,10 +245,12 @@ class PlaceFinder:
 
     def overpass(self, q: str) -> list[dict]:
         err = None
-        for url in OVERPASS:
+        bad = self.__dict__.setdefault("bad", {})  # yanıt vermeyen sunucu sonraki sorgularda sona kalır
+        for url in sorted(OVERPASS, key=lambda u: bad.get(u, 0)) * 2:
             try:
-                return self._json(url, {"data": q}, post=True, timeout=90, tries=2).get("elements") or []
+                return self._json(url, {"data": q}, post=True, timeout=60, tries=1).get("elements") or []
             except PlacesError as e:
+                bad[url] = bad.get(url, 0) + 1
                 err = e
         raise err
 

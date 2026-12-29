@@ -867,7 +867,8 @@ def stage(requests_: dict, store: dict, trip_ids: set[str], now: datetime, setti
     if ai is None and key:
         ai = Gemini(key, settings.get("gemini_model") or "")
     done, began = 0, time.time()
-    for tid, req in requests_.items():
+    # hiç yapılmamış istekler, yeniden denenecek eksik planların önünde
+    for tid, req in sorted(requests_.items(), key=lambda kv: (plans.get(kv[0]) or {}).get("hash") == request_hash(kv[1])):
         if time.time() - began > 600:
             break  # kalanlar bir sonraki çalışmada; tarama beklemesin
         h = request_hash(req)
