@@ -86,7 +86,9 @@ class Router:
     """İki nokta arası ulaşım: yakınsa yürüme, değilse Transitous'tan gerçek sefer, o da yoksa tahmin."""
     URL = "https://api.transitous.org/api/v1/plan"
 
-    def __init__(self, max_calls: int = 90):
+    def __init__(self, max_calls: int = 160, today: date | None = None):
+        self.today = today or date.today()
+        self.used_reference = False
         self.s = requests.Session()
         self.s.headers["User-Agent"] = "bilet-radari/1.0 (kisisel kullanim; https://github.com/serhatarslnx/bilet-radari)"
         self.left = max_calls
@@ -116,6 +118,12 @@ class Router:
 
     def _transit(self, a, b, when, tz) -> dict | None:
         from zoneinfo import ZoneInfo
+        if (when.date() - self.today).days > 30:
+            # şehir içi tarifeler genelde birkaç hafta öncesinden yayımlanıyor: aynı haftanın gününde yakın bir tarih
+            ref = self.today + timedelta(days=14)
+            ref += timedelta(days=(when.weekday() - ref.weekday()) % 7)
+            when = datetime.combine(ref, when.time())
+            self.used_reference = True
         local = when.replace(tzinfo=ZoneInfo(tz or "Europe/Berlin"))
         self.left -= 1
         time.sleep(0.4)
@@ -140,6 +148,8 @@ class Router:
                         continue
                     kind = MODE_TR.get(lg["mode"], "tren")
                     line = " ".join((lg.get("routeShortName") or lg.get("displayName") or "").split())
+                    if re.fullmatch(r"\d{5,}", line):
+                        line = ""  # iç sefer numarası, yolcuya bir şey anlatmıyor
                     parts.append(f"{line} {kind}".strip() + f" ({lg['from']['name']} → {lg['to']['name']})")
             except (KeyError, ValueError):
                 continue
@@ -415,7 +425,7 @@ class StayPlanner:
                 continue
             go = self.router.go(self.base, (p["lat"], p["lng"]), datetime.combine(day, datetime.min.time()).replace(hour=8, minute=30), self.tz)
             if go["min"] <= 165:
-                return {**p, "name_tr": r.get("name_tr") or p["name"], "why": r.get("why") or p.get("about", ""), "go": go}
+                return {**p, "name_tr": r.get("name_tr") or p["name"], "why": r.get("why") or "", "go": go}
         return None
 
     def _outlet_date(self, want, days, trip_date, outlet):
@@ -494,7 +504,8 @@ class StayPlanner:
         day, end = d["date"], d["b"]
         st = {"t": d["a"], "pos": self.base}
         mk = lambda h, m=0: datetime(day.year, day.month, day.day, h, m)
-        lunch, dinner = d["a"] >= mk(14, 30) or end <= mk(12, 30), end <= mk(18, 45) or d["a"] >= mk(20, 45)
+        dt = mk(18) if end <= mk(20, 30) else mk(18, 45)  # sabaha karşı uçuş varsa erken yemek
+        lunch, dinner = d["a"] >= mk(14, 30) or end <= mk(12, 30), end <= dt or d["a"] >= mk(20, 45)
         back = 25  # akşam otele dönüş payı
         queue, late = list(wanted), []
         shop_done = outlet is None
@@ -510,7 +521,7 @@ class StayPlanner:
                 if self._try(row, st, outlet, end, day, OUTLET_MIN, "outlet"):
                     continue
                 self.notes.append(f"{outlet['name']} {day.day}.{day.month} gününe sığmadı.")
-            if not dinner and st["t"] >= mk(18, 45):
+            if not dinner and st["t"] >= dt:
                 self._meal(row, st, "Akşam yemeği", 70, "" if row["items"] and any(i["kind"] == "meal" and i.get("text") for i in row["items"]) else row["food"])
                 dinner = True
                 continue
@@ -526,7 +537,7 @@ class StayPlanner:
                 placed = any(self._try(row, st, p, end - timedelta(minutes=back), day) for p in near[:6] if km(st["pos"], (p["lat"], p["lng"])) < 5)
             if placed:
                 continue
-            nxt = [x for x, done in ((mk(12, 30), lunch), (mk(18, 45), dinner)) if not done and x > st["t"] and x < end]
+            nxt = [x for x, done in ((mk(12, 30), lunch), (dt, dinner)) if not done and x > st["t"] and x < end]
             if nxt:
                 gap = nxt[0] - st["t"]
                 if gap >= timedelta(minutes=40):
@@ -579,7 +590,7 @@ def request_hash(req: dict) -> str:
 
 
 def make(req: dict, now: datetime, finder=None, router=None, ai=None) -> dict:
-    finder, router = finder or PlaceFinder(), router or Router()
+    finder, router = finder or PlaceFinder(), router or Router(today=now.date())
     stays = []
     for s in (req.get("stays") or [])[:8]:
         log.info("== Gezi planı: %s ==", s.get("label"))
@@ -589,7 +600,7 @@ def make(req: dict, now: datetime, finder=None, router=None, ai=None) -> dict:
             log.warning("gezi planı %s: %s: %s", s.get("label"), type(e).__name__, e)
             stays.append({"label": s.get("label"), "arrive": s.get("arrive"), "depart": s.get("depart"), "days": [],
                           "error": f"Plan hazırlanamadı: {str(e)[:160]}"})
-    return {"at": now.isoformat(timespec="seconds"), "stays": stays}
+    return {"at": now.isoformat(timespec="seconds"), "stays": stays, "ref_timetable": bool(getattr(router, "used_reference", False))}
 
 
 def stage(requests_: dict, store: dict, trip_ids: set[str], now: datetime, settings: dict, limit: int = 3, **deps) -> int:
