@@ -65,6 +65,8 @@ class Trip:
     target_price: float | None
     frequency: str = "daily"  # daily: günde bir, hourly: saatte bir
     hotels: bool = True  # duraklar için otel önerisi aransın mı
+    travel: bool = True  # uçuş/tren aransın mı; kapalıysa tarihler sabittir (pencere başı + konaklama)
+    itinerary: bool = True  # gezi planı bölümü açık mı
     manual_prices: list = field(default_factory=list)  # bacak başına (tutar, para birimi) ya da None
     raw: dict = field(default_factory=dict, repr=False)
 
@@ -78,7 +80,7 @@ class Trip:
 
     def fingerprint(self) -> str:
         """Tanım değişince geçmiş karşılaştırması sıfırlansın diye özet."""
-        relevant = {k: v for k, v in self.raw.items() if k not in ("name", "active", "target_price", "notes", "frequency", "hotels")}
+        relevant = {k: v for k, v in self.raw.items() if k not in ("name", "active", "target_price", "notes", "frequency", "hotels", "itinerary")}
         return hashlib.sha1(json.dumps(relevant, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:12]
 
 

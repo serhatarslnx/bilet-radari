@@ -59,6 +59,7 @@ jobs:
           MAIL_FROM: ${{ secrets.MAIL_FROM }}
           SERPAPI_KEY: ${{ secrets.SERPAPI_KEY }}
           TCDD_TOKEN: ${{ secrets.TCDD_TOKEN }}
+          GEMINI_KEY: ${{ secrets.GEMINI_KEY }}
           SCRAPPA_KEY: ${{ secrets.SCRAPPA_KEY }}
           APP_URL: ${{ vars.APP_URL }}
           TRIP: ${{ github.event.inputs.trip }}

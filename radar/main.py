@@ -15,12 +15,12 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import hotels as hotel_mod
-from . import scrappa
+from . import itinerary, scrappa
 from .config import ROOT, load_json, load_settings, load_trips
 from .models import Trip
 from .notify import build_message, decide, send_all
 from .optimizer import best_offer, calendars, optimize
-from .planner import LegQuery, describe_window, plan
+from .planner import LegQuery, describe_window, leg_dates_for, plan
 from .providers.base import log
 from .search import Searcher, configured_channels
 
@@ -121,6 +121,9 @@ def run(root: Path = ROOT, only: str | None = None, mock: bool = False, notify: 
 
         log.info("== %s ==", trip.name)
         scanned += 1
+        if not trip.travel:  # yalnızca konaklama ve/veya gezi: tarihler sabit, uçuş aranmaz
+            out_trips.append(fixed_trip(trip, now, today))
+            continue
         candidates, queries = plan(trip, today)
         base = {
             "id": trip.id,
@@ -182,6 +185,9 @@ def run(root: Path = ROOT, only: str | None = None, mock: bool = False, notify: 
     hotel_updates = hotel_stage(trips, out_trips, hotel_cache, settings, now, mock, searcher.notes,
                                 allow_refresh=not (only or changed_only))
 
+    if not mock:
+        plan_stage(root, trips, now, settings)
+
     if (scheduled or changed_only or only) and scanned == 0 and not hotel_updates:
         log.info("Taranacak seyahat yok")
         return None
@@ -221,6 +227,39 @@ def run(root: Path = ROOT, only: str | None = None, mock: bool = False, notify: 
     return results
 
 
+def fixed_trip(trip: Trip, now: datetime, today) -> dict:
+    """Yolculuk aranmayan seyahat: varış günü pencere başıdır, duraklar konaklama süresine göre dizilir."""
+    dates = leg_dates_for(trip.window_start, tuple(s.stay_days for s in trip.stops))
+    return {
+        "id": trip.id, "name": trip.name, "active": True, "frequency": trip.frequency, "travel": False,
+        "fingerprint": trip.fingerprint(), "searched_at": now.isoformat(timespec="seconds"),
+        "base_total_days": trip.base_total_days, "groups": [], "calendars": [], "headline": None,
+        "fixed": {"start": dates[0].isoformat(), "end": dates[-1].isoformat(), "total_days": trip.base_total_days,
+                  "places": [""] + [s.places[0].label for s in trip.stops] + [""],
+                  "legs": [{"date": d.isoformat()} for d in dates]},
+        **({"message": "Bu seyahatin tarihi geçmiş."} if dates[-1] < today else {}),
+    }
+
+
+def plan_stage(root: Path, trips: list[Trip], now: datetime, settings: dict) -> int:
+    """Uygulamadan istenen gezi planlarını hazırlar (config/plans.json → data/plans.json)."""
+    wanted = load_json(root / "config" / "plans.json", {}).get("plans") or {}
+    path = root / "data" / "plans.json"
+    if not wanted and not path.exists():
+        return 0
+    store = load_json(path, {"plans": {}})
+    before = json.dumps(store, sort_keys=True)
+    try:
+        n = itinerary.stage(wanted, store, {t.id for t in trips if t.itinerary}, now, settings)
+    except Exception as e:  # noqa: BLE001 – gezi planı hatası fiyat taramasını etkilemesin
+        log.warning("gezi planı: %s: %s", type(e).__name__, e)
+        return 0
+    if json.dumps(store, sort_keys=True) != before:
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(json.dumps(store, ensure_ascii=False, separators=(",", ":")), "utf-8")
+    return n
+
+
 def eur_rate(searcher: Searcher) -> float | None:
     """1 avronun ayarlardaki para birimindeki karşılığı (otel fiyatlarının yanında gösterilir)."""
     try:
@@ -243,10 +282,10 @@ def hotel_stage(trips: list[Trip], out_trips: list[dict], cache: dict, settings:
     needed: dict[str, dict] = {}
     for t in out_trips:
         trip = by_id.get(t["id"])
-        if not cfg["enabled"] or not trip or not trip.active or not trip.hotels or not t.get("headline"):
+        if not cfg["enabled"] or not trip or not trip.active or not trip.hotels or not (t.get("headline") or t.get("fixed")):
             t["hotel_stays"] = []
             continue
-        t["hotel_stays"] = hotel_mod.stays_for(trip, t["headline"])
+        t["hotel_stays"] = hotel_mod.stays_for(trip, t.get("headline") or t["fixed"])
         for s in t["hotel_stays"]:
             needed.setdefault(s["key"], s)
 

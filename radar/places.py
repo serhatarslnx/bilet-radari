@@ -131,6 +131,10 @@ def go_next(text: str) -> list[str]:
             m = re.search(r"\[\[([^\]|#:]+)", line)
             if m and m.group(1).strip() not in out:
                 out.append(m.group(1).strip())
+    if len(out) < 3:  # madde yerine düz yazıyla anlatılmışsa bölümdeki bütün bağlantılar
+        for m in re.finditer(r"\[\[([^\]|#:]+)", section(text, "Go next", "Nearby")):
+            if m.group(1).strip() not in out:
+                out.append(m.group(1).strip())
     return out
 
 
@@ -230,6 +234,7 @@ class PlaceFinder:
                 if k not in uniq or len(x["about"]) + len(x["hours"]) > len(uniq[k]["about"]) + len(uniq[k]["hours"]):
                     uniq[k] = x
         items = list(uniq.values())
+        self._link_famous(items, centre, notes)
         ents = self.entities([x["qid"] for x in items])
         for x in items:
             x["fame"] = len((ents.get(x["qid"]) or {}).get("sitelinks") or {}) if x["qid"] else 0
@@ -240,6 +245,51 @@ class PlaceFinder:
         if want_outlet:
             out["outlets"] = self._outlets(centre, items, notes)
         return out
+
+    def resolve(self, name: str, centre: tuple[float, float], max_km: float) -> dict | None:
+        """Adı verilen yeri Wikidata'da arar; şehre uzaklığı uymuyorsa yok sayar (uydurma yerlere karşı)."""
+        hits = self._json(WD, {"action": "wbsearchentities", "format": "json", "search": name, "language": "en",
+                               "type": "item", "limit": 6}).get("search") or []
+        ents = self.entities([h["id"] for h in hits], "sitelinks|claims|labels")
+        best = None
+        for q, e in ents.items():
+            try:
+                c = e["claims"]["P625"][0]["mainsnak"]["datavalue"]["value"]
+            except (KeyError, IndexError):
+                continue
+            d = km(centre, (c["latitude"], c["longitude"]))
+            fame = len(e.get("sitelinks") or {})
+            if d <= max_km and (best is None or fame > best["fame"]):
+                try:
+                    url = e["claims"]["P856"][0]["mainsnak"]["datavalue"]["value"]
+                except (KeyError, IndexError):
+                    url = ""
+                best = {"kind": "see", "name": ((e.get("labels") or {}).get("en") or {}).get("value") or name, "qid": q,
+                        "lat": c["latitude"], "lng": c["longitude"], "km": round(d, 1), "fame": fame,
+                        "hours": "", "price": "", "url": url, "about": ""}
+        return best
+
+    def _link_famous(self, items, centre, notes):
+        """Wikivoyage'da Wikidata bağlantısı olmayan ünlü yerleri konum ve adla eşleştirir."""
+        todo = [x for x in items if not x["qid"] and x["kind"] == "see"]
+        if not todo:
+            return
+        q = (f'SELECT ?i ?l ?lat ?lon WHERE {{ SERVICE wikibase:around {{ ?i wdt:P625 ?c . bd:serviceParam wikibase:center '
+             f'"Point({centre[1]} {centre[0]})"^^geo:wktLiteral ; wikibase:radius "10" . }} ?i wikibase:sitelinks ?n . FILTER(?n > 14) '
+             '?i p:P625/psv:P625 [ wikibase:geoLatitude ?lat ; wikibase:geoLongitude ?lon ] . ?i rdfs:label ?l . FILTER(LANG(?l) = "en") }')
+        try:
+            rows = self._json("https://query.wikidata.org/sparql", {"query": q, "format": "json"}, timeout=60, tries=2)["results"]["bindings"]
+        except (PlacesError, KeyError) as e:
+            log.warning("wikidata eşleştirme: %s", e)
+            return
+        skip = {"the", "of", "budapest", "and", "museum", "church"}
+        famous = [(r["i"]["value"].rsplit("/", 1)[-1], set(norm(r["l"]["value"]).split()) - skip,
+                   (float(r["lat"]["value"]), float(r["lon"]["value"]))) for r in rows]
+        for x in todo:
+            words = set(norm(x["name"]).split()) - skip
+            near = [(km((x["lat"], x["lng"]), pos), q) for q, w, pos in famous if words & w]
+            if near and min(near)[0] < 0.3:
+                x["qid"] = min(near)[1]
 
     def _osm_sights(self, centre, notes) -> list[dict]:
         q = (f'[out:json][timeout:60];(nwr(around:9000,{centre[0]},{centre[1]})[wikidata][tourism~"^(attraction|museum|viewpoint|gallery|zoo|aquarium)$"];'
@@ -281,8 +331,25 @@ class PlaceFinder:
             x["fame"] = len((ents.get(x["qid"]) or {}).get("sitelinks") or {})
         return sorted(out, key=lambda x: -x["fame"])[:14]
 
+    def town(self, title: str, pos: tuple[float, float]) -> list[dict]:
+        """Günübirlik gidilen yerdeki görülecek noktalar, yakın olandan başlayan yürüyüş sırasıyla."""
+        text = self.pages([title]).get(title) or next(iter(self.pages([title]).values()), "")
+        items = [x for x in parse_listings(text) if x["kind"] == "see" and km(pos, (x["lat"], x["lng"])) < 8]
+        ents = self.entities([x["qid"] for x in items])
+        for x in items:
+            x["fame"] = len((ents.get(x["qid"]) or {}).get("sitelinks") or {}) if x["qid"] else 0
+        items = sorted(items, key=lambda x: -x["fame"])[:7]
+        out = []
+        while items:
+            x = min(items, key=lambda i: km(pos, (i["lat"], i["lng"])))
+            items.remove(x)
+            out.append(x)
+            pos = (x["lat"], x["lng"])
+        return out
+
     def _outlets(self, centre, items, notes) -> list[dict]:
-        out = [dict(x, kind="outlet") for x in items if x["kind"] == "buy" and "outlet" in (x["name"] + x["about"]).lower()]
+        out = [dict(x, kind="outlet", shop="mall") for x in items if x["kind"] == "buy" and "outlet" in x["name"].lower()
+               and re.search(r"outlet (cent|mall|village|park)|brand|factory", x["about"].lower())]
         q = (f'[out:json][timeout:60];nwr(around:60000,{centre[0]},{centre[1]})[name~"outlet",i][shop~"^(mall|department_store|outlet)$"];'
              'out center tags 40;')
         try:
@@ -296,4 +363,9 @@ class PlaceFinder:
             notes.append(f"Outlet araması: {e}")
         for x in out:
             x["km"] = round(km(centre, (x["lat"], x["lng"])), 1)
-        return sorted(out, key=lambda x: (x.get("shop") != "mall", x["km"]))[:8]
+        keep: list[dict] = []
+        for x in sorted(out, key=lambda x: (x.get("shop") == "department_store", x["km"])):
+            small = x.get("shop") == "department_store" and x["km"] < 6  # şehir içindeki tek marka mağazası
+            if not small and all(km((x["lat"], x["lng"]), (y["lat"], y["lng"])) > 0.8 for y in keep):
+                keep.append(x)
+        return keep[:6]

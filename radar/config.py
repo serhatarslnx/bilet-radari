@@ -32,6 +32,7 @@ DEFAULT_SETTINGS: dict = {
         "daily_summary": False,
     },
     "fx_fallback": {"EUR": 44.0, "USD": 41.0, "HUF": 0.115, "CZK": 1.75, "PLN": 10.3, "CHF": 47.0, "GBP": 52.0},
+    "gemini_model": "",  # boşsa hesapta açık en yeni Flash modeli seçilir
     "app_url": "",
     "daily_hour": 6,  # günlük seyahatlerin taranacağı saat (Türkiye saati)
     "hotels": {
@@ -101,8 +102,11 @@ def parse_trip(d: dict) -> Trip:
         raise TripError("bitiş tarihi başlangıçtan önce olamaz")
 
     route = d.get("route") or {}
-    origins = _places(route.get("origins"), "Kalkış")
-    destinations = _places(route.get("destinations"), "Dönüş varışı")
+    travel = bool(d.get("travel", True))
+    if not (travel or d.get("hotels", True) or d.get("itinerary", True)):
+        raise TripError("yolculuk, konaklama ve gezi planından en az biri seçilmeli")
+    origins = _places(route.get("origins"), "Kalkış") if travel else []
+    destinations = _places(route.get("destinations"), "Dönüş varışı") if travel else []
     stops_raw = route.get("stops") or []
     if not stops_raw:
         raise TripError("en az bir durak (gidilecek şehir) gerekli")
@@ -162,6 +166,8 @@ def parse_trip(d: dict) -> Trip:
         target_price=float(target) if target not in (None, "") else None,
         frequency=frequency,
         hotels=bool(d.get("hotels", True)),
+        travel=travel,
+        itinerary=bool(d.get("itinerary", True)),
         manual_prices=manual,
         raw=d,
     )
