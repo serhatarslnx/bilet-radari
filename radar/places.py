@@ -209,17 +209,25 @@ class PlaceFinder:
                 continue
         if not centre:
             return []
-        out = []
         try:
-            for e in self.overpass(f"[out:json][timeout:40];nwr(around:5000,{centre[0]},{centre[1]})[aeroway=terminal];out tags bb center 30;"):
-                t, b, p = e.get("tags") or {}, e.get("bounds"), e.get("center") or e
-                if "lat" not in p or re.search(r"cargo|general aviation|private|vip", str(t), re.I) or t.get("disused") or t.get("access") == "private":
-                    continue
-                size = km((b["minlat"], b["minlon"]), (b["maxlat"], b["maxlon"])) if b else 0
-                out.append((size, (p["lat"], p["lon"])))
+            els = self.overpass(f"[out:json][timeout:40];(nwr(around:5000,{centre[0]},{centre[1]})[aeroway=terminal];"
+                                f"node(around:5000,{centre[0]},{centre[1]})[aeroway=gate];);out tags center 600;")
         except PlacesError as e:
             log.warning("terminal: %s", e)
-        return [p for _, p in sorted(out, reverse=True)[:3]] + [centre]
+            return [centre]
+        terms, gates = [], []
+        for e in els:
+            t, q = e.get("tags") or {}, e.get("center") or e
+            if "lat" not in q:
+                continue
+            if t.get("aeroway") == "gate":
+                gates.append((q["lat"], q["lon"]))
+            elif not (re.search(r"cargo|general aviation|private|vip", str(t), re.I) or t.get("disused") or t.get("access") == "private"):
+                terms.append((q["lat"], q["lon"]))
+        # kapanmış terminaller haritada durabiliyor: biniş kapısı olmayan terminal kullanılmıyor sayılır
+        live = sorted(((sum(km(p, g) < 0.7 for g in gates), p) for p in terms), reverse=True)
+        live = [p for n, p in live if n >= 3][:2]
+        return live or (terms if len(terms) == 1 else [centre])
 
     def pages(self, titles: list[str]) -> dict:
         out = {}

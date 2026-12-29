@@ -23,7 +23,7 @@ import requests
 from .places import PlaceFinder, PlacesError, km
 from .providers.base import log
 
-VERSION = 3
+VERSION = 4
 DAY_START, DAY_END = (9, 0), (21, 30)
 FLIGHT_EXIT, FLIGHT_EARLY = 60, 150  # inişten çıkışa, kalkıştan önce havalimanında (dk)
 TRAIN_EXIT, TRAIN_EARLY = 15, 30
@@ -597,7 +597,7 @@ class StayPlanner:
         a = m["leave"] - timedelta(minutes=20)
         self._add(row, a, m["leave"], "hotel", "Otelden ayrılış" if hotel else "Dönüş hazırlığı", text="Valizi al.")
         if self.stay.get("out_mode"):
-            self._add(row, m["leave"], m["be_there"], "move", "Havalimanına geçiş" if fl else "Gara geçiş", text=tout["how"], link=tout.get("link"), **path(tout))
+            self._add(row, m["leave"], m["be_there"], "move", "Havalimanına geçiş" if fl else "Gara geçiş", text=tout["how"] + (" Terminalini biletinden kontrol et." if fl else ""), link=tout.get("link"), **path(tout))
             self._add(row, m["be_there"], m["depart"], "depart", "Uçuş" if fl else "Kalkış", text=self.stay.get("out_text"))
 
     def _meal(self, row, st, name, minutes, food=""):

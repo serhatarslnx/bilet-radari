@@ -744,6 +744,7 @@ function stepHtml(steps, k) {
     <p class="ld">${m ? `${esc(m.a)} çıkış, ${esc(m.b)} varış, ${HHMM(m.a, m.b)} dk` : "Hemen yanında"}${m && /tahmini/.test(m.text || "") ? " (tahmini)" : ""}</p>
     <ol class="plegs">${legs}</ol>
     ${s.b ? `<p><b>${esc(s.a)}–${esc(s.b)}</b> burada. ${esc(x.text || "")}</p>` : ""}
+    ${s.name === "Havalimanı" ? `<p>Terminalini biletinden kontrol et.</p>` : ""}
     ${x.hours ? `<p class="ld">Açık: ${esc(x.hours)}</p>` : ""}
     ${(s.after || []).map((y) => `<p><b>${esc(y.a)}</b> ${esc(y.name)}${y.text ? `: ${esc(y.text)}` : ""}</p>`).join("")}
     <div class="pl">${m?.link ? `<a href="${esc(m.link)}" target="_blank" rel="noopener">Google Haritalar'da yol tarifi</a>` : ""}${x.url && /^https?:/.test(x.url) ? `<a href="${esc(x.url)}" target="_blank" rel="noopener">${s.kind === "trip" ? "Rehber" : "Resmi site"}</a>` : ""}</div>`;
