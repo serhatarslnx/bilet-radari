@@ -389,3 +389,27 @@ nav.tabs a[aria-current=page] { color: var(--magenta); font-weight: 600; }
 .plegs { list-style: none; margin: 8px 0; padding: 0; }
 .plegs li { padding: 6px 0 6px 12px; border-left: 5px solid var(--lc); }
 .plegs li.w { border-left: 5px dotted var(--ink-2); }
+
+/* otel haritası */
+.pin.k-centre { background: var(--white); color: var(--ink); border-color: var(--ink); }
+.pin.new { background: var(--magenta); }
+.hpin-w { overflow: visible; }
+.hpin { position: absolute; transform: translate(-50%, -50%); padding: 3px 7px; border-radius: 12px; border: 1.5px solid #fff; background: var(--ink); color: #fff; font: 600 13px/1.2 var(--font-num); white-space: nowrap; box-shadow: 0 0 0 1px var(--ink); }
+.hpin::after { content: ""; position: absolute; inset: -8px -4px; }
+.hpin.off { background: #fff; color: var(--ink-2); box-shadow: 0 0 0 1px var(--grid); opacity: .75; }
+.hpin.mine, .hpin.on { background: var(--magenta); color: #fff; font-size: 15px; }
+.hname { padding: 1px 6px; border: 0; font: 600 13px/1.4 var(--font); color: var(--ink); max-width: 190px; overflow: hidden; text-overflow: ellipsis; }
+.hname::before { display: none; }
+.hsel { padding: 8px 0 2px; }
+.hsel h4 { margin: 0; font-size: 18px; }
+.hsel p { margin: 2px 0; }
+.hlines { list-style: none; margin: 6px 0; padding: 0; font-size: 15px; }
+.hlines li { padding: 3px 0; }
+.hbtn { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.ahead { margin: 16px 0 4px; font-size: 17px; }
+.alines { list-style: none; margin: 0; padding: 0; }
+.alines li + li { border-top: 1px solid var(--grid); }
+.alines button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 7px 8px; border: 0; border-radius: var(--radius); background: none; font: inherit; font-size: 15px; color: inherit; text-align: left; cursor: pointer; }
+.alines button[aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--ink); }
+.alines .ab { flex: none; min-width: 58px; max-width: 45%; }
+.hl span:not(.lbadge) { display: block; padding-top: 3px; }

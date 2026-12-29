@@ -97,7 +97,7 @@ const gh = {
 };
 
 /* ---------- uygulama durumu ---------- */
-const S = { plans: null, planReq: { version: 1, plans: {} }, planReqSha: null, tab: {}, trips: [], tripsSha: null, results: null, hotels: null, hotelTab: {}, settings: {}, settingsSha: null, places: null, run: null, loaded: false, error: null };
+const S = { transit: null, plans: null, planReq: { version: 1, plans: {} }, planReqSha: null, tab: {}, trips: [], tripsSha: null, results: null, hotels: null, hotelTab: {}, settings: {}, settingsSha: null, places: null, run: null, loaded: false, error: null };
 
 async function loadAll() {
   S.error = null;
@@ -108,6 +108,7 @@ async function loadAll() {
       S.trips = store.get("radar.demoTrips", null) || t.trips;
       S.results = r;
       S.hotels = h;
+      S.transit = await fetch("demo/transit.json").then((x) => x.json()).catch(() => null);
       S.plans = await fetch("demo/plans.json").then((x) => x.json()).catch(() => null);
       S.settings = store.get("radar.demoSettings", {});
     } else {
@@ -126,7 +127,8 @@ async function loadAll() {
 }
 
 async function loadPlans() {
-  const [d, q] = await Promise.all([gh.getRaw("data/plans.json").catch(() => null), gh.getJson("config/plans.json").catch(() => null)]);
+  const [d, q, a] = await Promise.all([gh.getRaw("data/plans.json").catch(() => null), gh.getJson("config/plans.json").catch(() => null), gh.getRaw("data/transit.json").catch(() => null)]);
+  S.transit = a || S.transit;
   S.plans = d;
   if (q) { S.planReq = q.data; S.planReqSha = q.sha; }
 }
@@ -599,6 +601,7 @@ function openTab(id, m) {
   $$("[data-mtab]").forEach((x) => x.setAttribute("aria-pressed", x.dataset.mtab === m));
   $$(".mod").forEach((x) => (x.hidden = x.dataset.mod !== m));
   if (m === "travel") { drawRoute(); drawTrend(); }
+  if (m === "hotels") drawHotelMap(S.trips.find((x) => x.id === id), S.results?.trips?.find((x) => x.id === id));
   if (m === "itinerary") drawPlanMap(S.trips.find((x) => x.id === id));
 }
 
@@ -773,7 +776,9 @@ async function drawPlanMap(t) {
       g.marker?.setZIndexOffset(i === k ? 1000 : 0);
       if (i === k) g.lines.forEach((l) => l.bringToFront());
     });
-    const b = k < 0 ? all : groups[k].bounds;
+    let b = k < 0 ? all : groups[k].bounds;
+    // Otel adıma yakınsa kadraja alınır; günübirlik gezi gibi uzak adımlarda harita gereksiz küçülmesin.
+    if (k >= 0 && s.lat && b.isValid() && !steps[k].far && L.latLng(s.lat, s.lng).distanceTo(b.getCenter()) < 9000) b = L.latLngBounds(b.getSouthWest(), b.getNorthEast()).extend([s.lat, s.lng]);
     if (pan && b.isValid()) map.fitBounds(b, { padding: [34, 34], maxZoom: 16, animate: !matchMedia("(prefers-reduced-motion: reduce)").matches });
   };
   select(-1, false);
@@ -801,7 +806,8 @@ async function drawPlanMap(t) {
     straight.forEach((p) => g.bounds.extend(p));
     if (st.pos && st.pos[0] != null) {
       const key = st.mark === "H" ? "H" : i;
-      if (!seen.has(key)) {
+      if (key === "H") seen.add("H");
+      else if (!seen.has(key)) {
         seen.add(key);
         g.marker = L.marker(st.pos, { icon: L.divIcon({ className: "", html: `<i class="pin k-${st.kind}">${st.mark}</i>`, iconSize: [30, 30], iconAnchor: [15, 15] }), title: st.name, alt: st.name, keyboard: true }).addTo(map).on("click", () => select(i));
       }
@@ -809,7 +815,12 @@ async function drawPlanMap(t) {
     }
     groups.push(g);
   });
-  if (!seen.has("H") && s.lat) L.marker([s.lat, s.lng], { icon: L.divIcon({ className: "", html: `<i class="pin k-hotel">H</i>`, iconSize: [30, 30], iconAnchor: [15, 15] }), title: s.hotel || "Şehir merkezi" }).addTo(map);
+  // Otel her adımda görünür kalır: soluklaştırılmaz ve en üstte durur.
+  const hotelPin = (pos, name, cls = "") => L.marker(pos, { icon: L.divIcon({ className: "", html: `<i class="pin k-hotel ${cls}">H</i>`, iconSize: [30, 30], iconAnchor: [15, 15] }), title: name, alt: name, zIndexOffset: 2000 }).addTo(map)
+    .bindTooltip(esc(name), { permanent: true, direction: "bottom", offset: [0, 13], className: "hname" });
+  if (s.lat) hotelPin([s.lat, s.lng], s.hotel || "Şehir merkezi");
+  const now = planStays(t, S.results?.trips?.find((x) => x.id === t.id)).find((x) => x.label === s.label)?.hotel;
+  if (now?.lat && now.name !== s.hotel) { hotelPin([now.lat, now.lng], `${now.name} (yeni seçim)`, "new"); all.extend([now.lat, now.lng]); }
   if (s.lat) all.extend([s.lat, s.lng]);
   if (steps.every((x) => x.far)) groups.forEach((g) => all.extend(g.bounds));
   select(-1);
@@ -857,7 +868,7 @@ function hlTitle(s) {
   return s;
 }
 
-function hotelHtml(h, nights, rate, key) {
+function hotelHtml(h, nights, rate, key, lines = [], no = 0) {
   const on = key && pickName(key) === h.name;
   const eur = (v) => fmtMoney(v, "EUR");
   const prices = [];
@@ -871,17 +882,144 @@ function hotelHtml(h, nights, rate, key) {
   const air = ap && (ap.transit || ap.taxi) ? `Havalimanından ${[ap.transit && `toplu taşımayla ${ap.transit} dk`, ap.taxi && `taksiyle ${ap.taxi} dk`].filter(Boolean).join(", ")}` : "";
   const bath = h.private_bath ? "Özel banyolu oda" : "Banyo bilgisi Google'da yok";
   const quotes = (h.highlights || []).filter((x) => x.quote);
-  return `<li class="hotel${h.near_rail ? " near" : ""}${on ? " picked" : ""}">
+  const near = lineStops(h, lines).filter((x) => x.walk <= 15);
+  return `<li id="hotel-${no}" class="hotel${h.near_rail ? " near" : ""}${on ? " picked" : ""}">
     <div class="hn"><a href="${esc(h.link)}" target="_blank" rel="noopener">${esc(h.name)}</a></div>
     <div class="hscore"><b>${h.score ?? "–"}</b><small>/100</small></div>
     <div class="hp">${prices.join("")}</div>
     <div class="hd">${total}. ${h.reviews ? `${fmtNum(h.reviews)} yorum. ` : ""}${bath}.</div>
     <div class="hd st">${station}${h.near_rail ? ` <span class="tag">istasyona yakın</span>` : ""}</div>
     ${air ? `<div class="hd">${air}</div>` : ""}
+    ${near.length ? `<div class="hd hl">Havalimanı hattı: ${near.map((x) => `<span>${lineBadges(x.line)} ${esc(x.stop)}, ${x.walk} dk yürüme</span>`).join("")}</div>` : ""}
     ${h.summary ? `<div class="hs">${esc(h.summary)}</div>` : ""}
     ${quotes.length ? `<details class="hq"><summary>Öne çıkan yorumlar</summary>${quotes.map((q) => `<p><b>${esc(hlTitle(q.title))}</b><br>“${esc(q.quote)}”</p>`).join("")}</details>` : ""}
     ${key ? `<div class="hd"><button type="button" class="btn ${on ? "primary" : ""} pickh" data-hpick="${esc(h.name)}" aria-pressed="${!!on}">${on ? "Seçildi" : "Bu oteli seç"}</button></div>` : ""}
   </li>`;
+}
+
+/* ---------- otel haritası ve havalimanı hatları ---------- */
+const LINE_COLORS = ["#1d5fa8", "#c2410c", "#1f7a5c", "#8b2fa0", "#8a5a00", "#b3123f", "#0e7490"];
+// Hattın kendi rengi kullanılır; iki hattın rengi aynıysa ayırt edilsin diye ikincisine başka renk verilir.
+function airLines(s) {
+  const c = S.transit?.cities?.[s.air];
+  const used = [];
+  return (c?.lines || []).map((l) => {
+    let col = l.c && !pale(l.c) ? l.c.toLowerCase() : null;
+    if (!col || used.includes(col)) col = LINE_COLORS.find((x) => !used.includes(x)) || "#6b3fa0";
+    used.push(col);
+    return { ...l, col };
+  });
+}
+const lb = (ref, col) => `<span class="lbadge" style="background:${col};color:#fff">${esc(ref)}</span>`;
+const lineBadges = (l) => lb(l.ref, l.col) + (l.then ? ` + ${lb(l.then.ref, lineColor(l.then))}` : "");
+const kmTo = (a, b) => { const r = Math.PI / 180, x = (b[1] - a[1]) * r * Math.cos((a[0] + b[0]) / 2 * r), y = (b[0] - a[0]) * r; return Math.hypot(x, y) * 6371; };
+// Otelin her hatta en yakın durağı. Yürüme süresi kuş uçuşu mesafeden tahmindir (%30 dolaşma payı, dakikada 80 m).
+function lineStops(h, lines) {
+  if (!h.lat) return [];
+  return lines.map((line) => {
+    const best = [...line.stops, ...(line.then?.stops || [])].reduce((a, p) => { const d = kmTo([h.lat, h.lng], [p[1], p[2]]); return !a || d < a.d ? { d, stop: p[0] } : a; }, null);
+    return best && { line, stop: best.stop, walk: Math.max(1, Math.round(best.d * 1300 / 80)) };
+  }).filter(Boolean).sort((a, b) => a.walk - b.walk);
+}
+const lineText = (l) => [`<b>${esc(l.to)}</b>${l.min ? `, ${l.min} dk` : ""}${l.every ? `, ${l.every} dk'da bir` : ""}`,
+  l.then && `sonra ${esc([l.then.ref, l.then.m].join(" "))} ile merkeze${l.then.min ? ` ${l.then.min} dk` : ""}`].filter(Boolean).join("; ");
+
+function hotelMapHtml(s) {
+  const lines = airLines(s), c = S.transit?.cities?.[s.air];
+  return `<div class="pmap" id="hmap" role="region" aria-label="Oteller haritası"></div>
+    <div id="hsel" class="hsel" aria-live="polite"><p class="hmeta">Fiyata dokununca otelin bilgisi burada açılır.</p></div>
+    ${lines.length ? `<h4 class="ahead">Havalimanından şehre hatlar (${esc(c.code)})</h4>
+      <ul class="alines">${lines.map((l, i) => `<li><button type="button" data-aline="${i}" aria-pressed="false"><span class="ab">${lineBadges(l)}</span><span>${lineText(l)}</span></button></li>`).join("")}</ul>
+      <p class="hmeta">Bir hatta dokununca haritada yalnızca o hat kalır, durağı 10 dk yürüme içindeki oteller öne çıkar. Yürüme süreleri yaklaşıktır.${c.source === "osm" ? " Bu şehirde sefer sıklığı bilgisi yok." : " Sıklık hafta içi öğleden önceye göredir."} Hatlar: ${c.source === "osm" ? "" : "Transitous, "}© OpenStreetMap katkıcıları.</p>`
+      : c && !lines.length ? `<p class="hmeta">${esc(c.code)} havalimanı için açık kaynaklarda hat bilgisi bulunamadı.</p>` : s.air ? `<p class="hmeta">Havalimanı hatları bir sonraki taramada eklenecek.</p>` : ""}`;
+}
+
+let hmap = null;
+async function drawHotelMap(t, r) {
+  const box = $("#hmap"), panel = $("#hsel");
+  if (!box || box.closest("[hidden]") || box.dataset.ready) return;
+  box.dataset.ready = "1";
+  const stays = r.hotel_stays, s = stays[Math.min(S.hotelTab[t.id] || 0, stays.length - 1)];
+  const hotels = S.hotels.stays[s.key].hotels, lines = airLines(s), c = S.transit?.cities?.[s.air];
+  let L;
+  try { L = await loadLeaflet(); } catch (e) { box.textContent = `${e.message}. İnternet bağlantını kontrol et.`; return; }
+  if (!document.contains(box)) return;
+  hmap?.remove();
+  const map = hmap = L.map(box, { scrollWheelZoom: false });
+  map.attributionControl.setPrefix(false);
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(map);
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const fit = (b, max = 15) => b.isValid() && map.fitBounds(b, { padding: [30, 30], maxZoom: max, animate: !still });
+  const home = L.latLngBounds(hotels.filter((h) => h.lat).map((h) => [h.lat, h.lng]));
+  map.setView(home.isValid() ? home.getCenter() : c?.centre || [0, 0], 13);
+  let line = -1, chosen = -1;
+
+  const drawn = lines.map((l) => {
+    const g = L.layerGroup(), bounds = L.latLngBounds([]), dots = L.layerGroup();
+    const one = (x, col, dash) => {
+      const parts = (x.gs?.length ? x.gs : x.g ? [x.g] : []).map(decodeLine).filter((p) => p.length > 1);
+      if (!parts.length) parts.push(x.stops.map((p) => [p[1], p[2]]));
+      parts.forEach((p) => {
+        L.polyline(p, { color: "#fff", weight: 8, opacity: 0.85, interactive: false }).addTo(g);
+        L.polyline(p, { color: col, weight: 4.5, ...(dash ? { dashArray: "9 7" } : {}) }).addTo(g).on("click", () => pickLine(lines.indexOf(l)));
+      });
+      x.stops.forEach((p) => {
+        bounds.extend([p[1], p[2]]);
+        L.circleMarker([p[1], p[2]], { radius: 5, color: col, weight: 2.5, fillColor: "#fff", fillOpacity: 1 }).bindTooltip(esc(`${x.ref}: ${p[0]}`)).addTo(dots);
+      });
+    };
+    if (l.then) one(l.then, lineColor(l.then), true);
+    one(l, l.col);
+    g.addTo(map);
+    return { g, bounds, dots };
+  });
+  if (c?.airport) L.marker(c.airport, { icon: L.divIcon({ className: "", html: `<i class="pin k-depart">✈</i>`, iconSize: [30, 30], iconAnchor: [15, 15] }), title: `Havalimanı (${c.code})`, alt: "Havalimanı" }).addTo(map);
+  if (c?.centre) L.marker(c.centre, { icon: L.divIcon({ className: "", html: `<i class="pin k-centre">★</i>`, iconSize: [30, 30], iconAnchor: [15, 15] }), title: "Şehir merkezi", alt: "Şehir merkezi" }).addTo(map).bindTooltip("Şehir merkezi");
+
+  const marks = hotels.map((h, i) => h.lat ? L.marker([h.lat, h.lng], { icon: L.divIcon({ className: "hpin-w", html: `<b class="hpin">${fmtMoney(h.price, "EUR")}</b>`, iconSize: [0, 0] }), title: h.name, alt: h.name, riseOnHover: true }).addTo(map).on("click", () => show(i)) : null);
+  const near = (h) => line < 0 || (lineStops(h, [lines[line]])[0]?.walk ?? 99) <= 10;
+  const paint = () => {
+    const mine = pickName(s.key);
+    marks.forEach((m, i) => {
+      if (!m) return;
+      const el = m.getElement().firstElementChild, on = i === chosen, my = hotels[i].name === mine;
+      el.classList.toggle("on", on); el.classList.toggle("mine", my); el.classList.toggle("off", !near(hotels[i]) && !on && !my);
+      m.setZIndexOffset(on ? 3000 : my ? 2000 : near(hotels[i]) ? 500 : 0);
+    });
+  };
+  function show(i) {
+    chosen = i;
+    const h = hotels[i], on = pickName(s.key) === h.name;
+    panel.innerHTML = `<h4>${esc(h.name)}</h4><p>${h.score ?? "–"}/100, gecelik <b>${fmtMoney(h.price, "EUR")}</b>${h.station ? `, ${esc(h.station.name)} ${h.station.walk} dk yürüme` : ""}</p>
+      ${lines.length ? `<ul class="hlines">${lineStops(h, lines).slice(0, 4).map((x) => `<li>${lineBadges(x.line)} ${esc(x.stop)}, ${x.walk > 25 ? "yürümeye uzak" : `${x.walk} dk yürüme`}</li>`).join("")}</ul>` : ""}
+      <div class="hbtn">${hasMod(t, "itinerary") ? `<button type="button" class="btn ${on ? "primary" : ""}" data-mpick aria-pressed="${on}">${on ? "Seçildi" : "Bu oteli seç"}</button>` : ""}<button type="button" class="btn" data-mgo>Listede göster</button></div>`;
+    const b = $("[data-mpick]", panel);
+    if (b) b.onclick = () => { pickHotel(t, r, h.name); show(i); };
+    $("[data-mgo]", panel).onclick = () => $(`#hotel-${i}`)?.scrollIntoView({ behavior: still ? "auto" : "smooth", block: "center" });
+    paint();
+  }
+  function pickLine(k) {
+    line = line === k ? -1 : k;
+    $$("[data-aline]").forEach((b) => b.setAttribute("aria-pressed", Number(b.dataset.aline) === line));
+    drawn.forEach((d, i) => {
+      if (line < 0 || line === i) d.g.addTo(map); else d.g.remove();
+      if (line === i) d.dots.addTo(map); else d.dots.remove();
+    });
+    if (line < 0) { fit(home); if (chosen < 0) panel.innerHTML = `<p class="hmeta">Fiyata dokununca otelin bilgisi burada açılır.</p>`; }
+    else {
+      const b = L.latLngBounds(home.getSouthWest(), home.getNorthEast()).extend(drawn[line].bounds); if (c.airport) b.extend(c.airport);
+      fit(b);
+      chosen = -1;
+      const n = hotels.filter((h) => h.lat && near(h)).length;
+      panel.innerHTML = `<p>${lineBadges(lines[line])} durağı 10 dk yürüme içinde olan <b>${n}</b> otel var${n ? "; haritada koyu görünenler" : ""}.</p>`;
+    }
+    paint();
+  }
+  $$("[data-aline]").forEach((b) => (b.onclick = () => { pickLine(Number(b.dataset.aline)); box.scrollIntoView({ behavior: still ? "auto" : "smooth", block: "nearest" }); }));
+  box.repaint = paint;
+  fit(home);
+  const i = hotels.findIndex((h) => h.name === pickName(s.key) && h.lat);
+  if (i >= 0) show(i); else paint();
 }
 
 function hotelsHtml(t, r) {
@@ -903,7 +1041,8 @@ function hotelsHtml(t, r) {
   else {
     const lim = e.extended ? `${fmtMoney(hc.max_eur, "EUR")} sınırında yeterli otel çıkmadığı için ${fmtMoney(e.limit_eur, "EUR")}'ya kadar genişletildi` : `${fmtMoney(e.limit_eur, "EUR")} sınırı içinde`;
     html += `<p class="hmeta">${e.hotels.length} otel, ${lim}. ${e.pool ? `${e.pool} otel tarandı. ` : ""}${e.mock ? "Demo verisi. " : ""}Güncelleme: ${fmtWhen(e.searched_at)}.</p>
-      <ol class="hotel-list">${e.hotels.map((h) => hotelHtml(h, s.nights, rate, hasMod(t, "itinerary") ? s.key : null)).join("")}</ol>
+      ${hotelMapHtml(s)}
+      <ol class="hotel-list">${e.hotels.map((h, i) => hotelHtml(h, s.nights, rate, hasMod(t, "itinerary") ? s.key : null, airLines(s), i)).join("")}</ol>
       <p class="hmeta">Otel adına dokununca Google Otel sayfası bu tarihlerle açılır; oradan rezervasyon sitelerini karşılaştırabilirsin.</p>`;
   }
   return html + `</section>`;
@@ -915,21 +1054,25 @@ function bindHotelTabs(t, r) {
     $("#hotels").innerHTML = hotelsHtml(t, r);
     bindHotelTabs(t, r);
   }));
-  $$("[data-hpick]", $("#hotels")).forEach((b) => (b.onclick = () => {
-    const key = r.hotel_stays[Math.min(S.hotelTab[t.id] || 0, r.hotel_stays.length - 1)].key;
-    const all = picks();
-    all[key] = pickName(key) === b.dataset.hpick ? null : b.dataset.hpick;
-    store.set("radar.hotelPick", all);
-    $$("[data-hpick]", $("#hotels")).forEach((x) => {
-      const on = all[key] === x.dataset.hpick;
-      x.textContent = on ? "Seçildi" : "Bu oteli seç";
-      x.classList.toggle("primary", on);
-      x.setAttribute("aria-pressed", on);
-      x.closest(".hotel").classList.toggle("picked", on);
-    });
-    if ($("#itin")) { $("#itin").innerHTML = planHtml(t, r); bindPlan(t, r); }
-    toast(all[key] ? "Otel seçildi. Gezi planı bölümünden planını yapabilirsin." : "Otel seçimi kaldırıldı.");
-  }));
+  $$("[data-hpick]", $("#hotels")).forEach((b) => (b.onclick = () => pickHotel(t, r, b.dataset.hpick)));
+  drawHotelMap(t, r);
+}
+
+function pickHotel(t, r, name) {
+  const key = r.hotel_stays[Math.min(S.hotelTab[t.id] || 0, r.hotel_stays.length - 1)].key;
+  const all = picks();
+  all[key] = pickName(key) === name ? null : name;
+  store.set("radar.hotelPick", all);
+  $$("[data-hpick]", $("#hotels")).forEach((x) => {
+    const on = all[key] === x.dataset.hpick;
+    x.textContent = on ? "Seçildi" : "Bu oteli seç";
+    x.classList.toggle("primary", on);
+    x.setAttribute("aria-pressed", on);
+    x.closest(".hotel").classList.toggle("picked", on);
+  });
+  if ($("#itin")) { $("#itin").innerHTML = planHtml(t, r); bindPlan(t, r); }
+  $("#hmap")?.repaint?.();
+  toast(all[key] ? "Otel seçildi. Gezi planı bölümünden planını yapabilirsin." : "Otel seçimi kaldırıldı.");
 }
 
 /* ---------- düzenleyici ---------- */
