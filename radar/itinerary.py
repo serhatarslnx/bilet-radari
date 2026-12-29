@@ -29,7 +29,7 @@ FLIGHT_EXIT, FLIGHT_EARLY = 60, 150  # inişten çıkışa, kalkıştan önce ha
 TRAIN_EXIT, TRAIN_EARLY = 15, 30
 OUTLET_MIN = 180
 DOW_TR = ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar"]
-MODE_TR = {"SUBWAY": "metro", "METRO": "metro", "TRAM": "tramvay", "BUS": "otobüs", "COACH": "otobüs", "FERRY": "vapur",
+MODE_TR = {"SUBWAY": "metro", "METRO": "banliyö treni", "TRAM": "tramvay", "BUS": "otobüs", "COACH": "otobüs", "FERRY": "vapur",
            "SUBURBAN": "banliyö treni", "FUNICULAR": "füniküler", "CABLE_CAR": "teleferik", "AERIAL_LIFT": "teleferik"}
 
 

@@ -15,7 +15,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import hotels as hotel_mod
-from . import itinerary, scrappa
+from . import airport_lines, itinerary, scrappa
 from .config import ROOT, load_json, load_settings, load_trips
 from .models import Trip
 from .notify import build_message, decide, send_all
@@ -184,11 +184,15 @@ def run(root: Path = ROOT, only: str | None = None, mock: bool = False, notify: 
     hotel_cache = load_json(root / "data" / "hotels.json", {"stays": {}})
     hotel_updates = hotel_stage(trips, out_trips, hotel_cache, settings, now, mock, searcher.notes,
                                 allow_refresh=not (only or changed_only))
+    air_store = load_json(root / "data" / "transit.json", {})
+    air_updates = 0 if mock else airport_lines.stage(trips, out_trips, air_store, hotel_cache, now)
+    if air_updates:
+        (root / "data" / "transit.json").write_text(json.dumps(air_store, ensure_ascii=False, separators=(",", ":")), "utf-8")
 
     if not mock:
         plan_stage(root, trips, now, settings)
 
-    if (scheduled or changed_only or only) and scanned == 0 and not hotel_updates:
+    if (scheduled or changed_only or only) and scanned == 0 and not hotel_updates and not air_updates:
         log.info("Taranacak seyahat yok")
         return None
 

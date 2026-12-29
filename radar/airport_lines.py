@@ -120,7 +120,7 @@ class Lines:
                 keep["n"] += other["n"]
             best[ln["ref"]] = keep
         direct = [x for x in best.values() if x["gap"] <= NEAR_CENTRE]
-        feeders = [x for x in best.values() if x["gap"] > NEAR_CENTRE and x["n"] >= 4]
+        feeders = [x for x in best.values() if x["gap"] > NEAR_CENTRE and (x["n"] >= 4 or not direct)]
         if sum(x["n"] >= 2 for x in direct) >= 1:
             direct = [x for x in direct if x["n"] >= 2]  # günde birkaç seferlik hatlar listeyi doldurmasın
         res = [self._finish(x) for x in sorted(direct, key=lambda x: (x["n"] < 2, x["min"] / 1.0 + 60 / max(x["n"], 1)))]
@@ -128,6 +128,8 @@ class Lines:
             nxt = self._onward(x, centre, t0)
             if nxt and nxt["ref"] not in [r["ref"] for r in res]:
                 res.append({**self._finish(x), "then": nxt})
+            elif not nxt and not direct:
+                res.append(self._finish(x))
         return res
 
     def _line(self, trip_id, mode, name, head, spots, centre) -> dict | None:
