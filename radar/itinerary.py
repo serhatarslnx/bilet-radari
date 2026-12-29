@@ -6,6 +6,7 @@ Uygulama `config/plans.json` içine bir istek yazar (yolculuk saatleri, seçilen
      Wikidata'da doğrulanır, bulunamazsa atılır. Anahtar yoksa ya da yanıt gelmezse basit seçim yapılır.
   3. Saatleri Gemini değil bu dosya hesaplar: varış, otele geçiş, açılış saatleri, toplu taşıma
      süreleri (Transitous), yemek araları ve dönüş için yola çıkış.
+  4. Saatler belli olunca Gemini ikinci kez günü anlatır, mekan önerir (radar/extras.py).
 """
 from __future__ import annotations
 
@@ -20,10 +21,11 @@ from urllib.parse import quote
 
 import requests
 
+from . import extras
 from .places import PlaceFinder, PlacesError, km
 from .providers.base import log
 
-VERSION = 5
+VERSION = 6
 DAY_START, DAY_END = (9, 0), (21, 30)
 FLIGHT_EXIT, FLIGHT_EARLY = 60, 150  # inişten çıkışa, kalkıştan önce havalimanında (dk)
 TRAIN_EXIT, TRAIN_EARLY = 15, 30
@@ -232,7 +234,7 @@ class Router:
         from zoneinfo import ZoneInfo
         if (when.date() - self.today).days > 30:
             # şehir içi tarifeler genelde birkaç hafta öncesinden yayımlanıyor: aynı haftanın gününde yakın bir tarih
-            ref = self.today + timedelta(days=14)
+            ref = self.today + timedelta(days=3)  # bazı şehirler yalnız 10 gün ileriye yayımlıyor
             ref += timedelta(days=(when.weekday() - ref.weekday()) % 7)
             when = datetime.combine(ref, when.time())
             self.used_reference = True
@@ -280,7 +282,9 @@ SCHEMA = {
                 "required": ["id", "name_tr", "minutes", "tip"]}}}, "required": ["date", "theme", "items", "food"]}},
         "backup": {"type": "ARRAY", "items": {"type": "STRING"}},
         "day_trips": {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {
-            "id": {"type": "STRING"}, "name_tr": {"type": "STRING"}, "why": {"type": "STRING"}}, "required": ["id", "name_tr", "why"]}},
+            "title": {"type": "STRING"}, "why": {"type": "STRING"}, "stops": {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {
+                "id": {"type": "STRING"}, "name_tr": {"type": "STRING"}, "minutes": {"type": "INTEGER"}}, "required": ["id", "name_tr", "minutes"]}}},
+            "required": ["title", "why", "stops"]}},
         "day_trip_date": {"type": "STRING"}, "outlet_id": {"type": "STRING"}, "outlet_date": {"type": "STRING"}},
     "required": ["days", "backup", "day_trips", "day_trip_date", "outlet_id", "outlet_date"]}
 
@@ -308,14 +312,14 @@ class Gemini:
             self._models = ([self.want] if self.want else []) + [n for _, _, n in sorted(found, reverse=True)]
         return self._models
 
-    def ask(self, prompt: str) -> dict:
+    def ask(self, prompt: str, schema: dict | None = None) -> dict:
         last = "uygun model yok"
         for m in self.models()[:5]:
             for attempt in range(2):
                 try:
                     r = requests.post(f"{self.BASE}/models/{m}:generateContent", headers=self.h, timeout=180, json={
                         "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-                        "generationConfig": {"temperature": 0.4, "responseMimeType": "application/json", "responseSchema": SCHEMA}})
+                        "generationConfig": {"temperature": 0.4, "responseMimeType": "application/json", "responseSchema": schema or SCHEMA}})
                 except requests.RequestException as e:
                     last = type(e).__name__
                     continue
@@ -347,7 +351,7 @@ def prompt_for(label: str, days: list[dict], guide: dict, trip_day: bool, outlet
     L += [f"- {d['date'].isoformat()} {DOW_TR[d['date'].weekday()]}: {d['a']:%H:%M}–{d['b']:%H:%M}" for d in days]
     L += ["", "YERLER (kimlik | ad | merkeze uzaklık | bilinirlik | saat | not):"] + [row(i, x, "s") for i, x in enumerate(guide["sights"])]
     if trip_day:
-        L += ["", "GÜNÜBİRLİK ADAYLARI:"] + ([row(i, x, "t") for i, x in enumerate(guide["day_trips"])] or ["(liste boş)"])
+        L += ["", "ÇEVREDEKİ YERLEŞİMLER (fikir vermesi için):"] + ([row(i, x, "t") for i, x in enumerate(guide["day_trips"])] or ["(liste boş)"])
     if outlet:
         L += ["", "OUTLET ADAYLARI:"] + ([row(i, x, "o") for i, x in enumerate(guide["outlets"])] or ["(yok)"])
     L += ["", "KURALLAR:",
@@ -360,7 +364,12 @@ def prompt_for(label: str, days: list[dict], guide: dict, trip_day: bool, outlet
           "- Akşam saatleri için manzara, meydan, köprü gibi geç saatte gezilebilen yerleri sona koy.",
           "- tip: tek kısa cümle, işe yarar bilgi. theme: günün kısa başlığı. food: o gün bölgede denenecek yerel yemek (mekan adı verme).",
           "- backup: zaman kalırsa eklenecek 8–12 yerin kimlikleri."]
-    L.append("- day_trips: en değerli 3 günübirlik yeri sırala (listede yoksa \"new:İngilizce adı\"); day_trip_date: en uygun tam gün. O güne yer koyma."
+    L.append("- day_trips: şehrin çevresinde günübirlik en değerli 3 rotayı sırala. Başka bir büyük şehir ya da ülke değil, çevredeki turistik bölge olsun: "
+             "tarihi kasaba, kale, manastır, saray, doğa. Aynı yöndeki 2–3 yerleşim tek rotada birleşebilir (Budapeşte için Estergon, Vişegrad ve Szentendre gibi). "
+             "Toplu taşımayla gidilebilsin, ilk yere yol en çok 1,5–2 saat olsun. title: rotanın kısa Türkçe adı. why: neden bu rota, 1–2 cümle. "
+             "stops: gezilecek somut yerler (kasabanın kendisi değil; bazilika, kale, meydan, müze), geziş sırasıyla 4–7 tane. id olarak \"new:İngilizce adı\" yaz; "
+             "ad tek başına aranınca bulunacak kadar açık olsun (\"new:Esztergom Basilica\" gibi). minutes: gezme süresi. "
+             "day_trip_date: rotadaki yerlerin açık olduğu en uygun tam gün. O güne başka yer koyma."
              if trip_day else "- Günübirlik gezi yok: day_trips boş, day_trip_date \"\".")
     L.append("- outlet_id ve outlet_date: yarım günlük outlet için en iyi seçenek ve gün; günübirlik gezi gününe koyma, o güne yarım günlük yer koy."
              if outlet and guide["outlets"] else "- Outlet yok: outlet_id ve outlet_date \"\".")
@@ -369,6 +378,8 @@ def prompt_for(label: str, days: list[dict], guide: dict, trip_day: bool, outlet
 
 def simple_choice(days: list[dict], guide: dict, trip_day: bool, outlet: bool) -> dict:
     """Gemini yokken: en bilinen yerler, her gün birbirine yakın olanlar bir arada."""
+    # çevre kasabalar uzaktaki büyük şehirlerin önüne geçsin
+    near = sorted(range(len(guide["day_trips"])), key=lambda i: -guide["day_trips"][i].get("fame", 0) / (1 + (guide["day_trips"][i]["km"] / 35) ** 2))
     pool = [(f"s{i}", x) for i, x in enumerate(guide["sights"]) if x["fame"] >= 5 or i < 25]
     full = [d for d in days if d["full"]]
     trip_date = full[len(full) // 2]["date"].isoformat() if trip_day and full else ""
@@ -388,7 +399,7 @@ def simple_choice(days: list[dict], guide: dict, trip_day: bool, outlet: bool) -
         out.append({"date": d["date"].isoformat(), "theme": "", "food": "",
                     "items": [{"id": i, "name_tr": x["name"], "minutes": 60 if "useum" in x["name"] or "allery" in x["name"] else 40, "tip": ""} for i, x in got]})
     return {"days": out, "backup": [i for i, _ in pool[:12]], "day_trip_date": trip_date,
-            "day_trips": [{"id": f"t{i}", "name_tr": x["name"], "why": ""} for i, x in enumerate(guide["day_trips"][:4])],
+            "day_trips": [{"id": f"t{i}", "name_tr": guide["day_trips"][i]["name"], "why": ""} for i in near[:4]],
             "outlet_id": "o0" if guide["outlets"] else "", "outlet_date": out_date}
 
 
@@ -476,7 +487,9 @@ class StayPlanner:
         trip_date = trip = None
         if want_trip:
             trip_date = choice.get("day_trip_date") if choice.get("day_trip_date") in full_dates else full_dates[len(full_dates) // 2]
-            trip = self._pick_trip(choice.get("day_trips") or [], date.fromisoformat(trip_date))
+            ranked = choice.get("day_trips") or []
+            trip = self._pick_tour(ranked, date.fromisoformat(trip_date)) or self._pick_trip(
+                [r for r in ranked if r.get("id")] or simple_choice(usable, guide, True, False)["day_trips"], date.fromisoformat(trip_date))
             if not trip:
                 self.notes.append("Günübirlik gidilebilecek, ulaşımı uygun bir yer bulunamadı.")
         outlet = self.ids.get(choice.get("outlet_id")) if want_outlet else None
@@ -486,6 +499,8 @@ class StayPlanner:
         if outlet and not out_date:
             self.notes.append("Outlet için yarım gün ayrılamadı.")
 
+        if trip and trip.get("row"):
+            self.used |= trip["keys"]
         out_days = []
         for d in days:
             iso = d["date"].isoformat()
@@ -494,7 +509,10 @@ class StayPlanner:
             if d["date"] == marks["arrive"].date():
                 self._arrival(row, marks, tin, hotel)
             if d["usable"]:
-                if trip and iso == trip_date:
+                if trip and iso == trip_date and trip.get("row"):
+                    row.update(theme=f"Günübirlik: {trip['title']}", trip=True, summary=trip["why"])
+                    row["items"] += trip["row"]["items"]
+                elif trip and iso == trip_date:
                     self._trip_day(row, d, trip)
                 else:
                     wanted = []
@@ -509,7 +527,14 @@ class StayPlanner:
             out_days.append(row)
         if marks["leave"].hour < 6 and marks["leave"].date() == marks["depart"].date():
             self.notes.append(f"Dönüş için gece {marks['leave']:%H:%M} gibi yola çıkman gerekiyor. O saatte toplu taşıma seyrek olabilir; önceki gün gece hatlarını ya da taksiyi kontrol et.")
-        return {"label": s["label"], "arrive": s["arrive"], "depart": s["depart"], "hotel": hotel and hotel["name"],
+        musts = None
+        if model:
+            try:
+                musts = extras.describe(self.ai, self.finder, s["label"], out_days, self.centre, hours_of)
+            except Exception as e:  # noqa: BLE001 – anlatım gelmezse saatli plan yine işe yarar
+                log.warning("anlatım: %s: %s", type(e).__name__, e)
+                self.notes.append("Gemini gün özetlerini ve mekan önerilerini bu kez veremedi. Biraz sonra \"Planı yenile\" ile tekrar deneyebilirsin.")
+        return {**({"musts": musts} if musts else {}), "label": s["label"], "arrive": s["arrive"], "depart": s["depart"], "hotel": hotel and hotel["name"],
                 "lat": round(self.base[0], 5), "lng": round(self.base[1], 5), "wikivoyage": guide["title"], "ai": model,
                 "days": out_days, "notes": self.notes}
 
@@ -532,6 +557,48 @@ class StayPlanner:
             self.ids[pid] = same or p
             return self.ids[pid]
         return None
+
+    def _pick_tour(self, ranked, day) -> dict | None:
+        """Çevre rotası: durakları sırayla gerçek seferlerle dener, en az iki yer sığan ilk rotayı alır."""
+        for r in ranked[:3]:
+            stops = [{**p, "name_tr": x.get("name_tr") or p["name"], "minutes": max(15, min(int(x.get("minutes") or 45), 180))}
+                     for x in (r.get("stops") or [])[:7] if (p := self._place(x.get("id"), 110))]
+            if len(stops) < 2 or max(p["km"] for p in stops) < 8:
+                continue
+            before, self.used = self.used, set(self.used)
+            row = self._tour(stops, day)
+            keys, self.used = self.used - before, before
+            if row:
+                return {"title": r.get("title") or stops[0]["name_tr"], "why": r.get("why") or "", "row": row, "keys": keys}
+            log.info("günübirlik rota uygun değil: %s", r.get("title"))
+        return None
+
+    def _tour(self, stops, day) -> dict | None:
+        mk = lambda h, m=0: datetime(day.year, day.month, day.day, h, m)
+        row, st, lunch, n = {"items": []}, {"t": mk(8, 30), "pos": self.base}, False, 0
+        self._breakfast(row, mk(8, 30))
+        for p in stops:
+            if n and not lunch and st["t"] >= mk(12, 15):
+                self._meal(row, st, "Öğle yemeği", 50)
+                lunch = True
+            go = self.router.go(st["pos"], (p["lat"], p["lng"]), st["t"], self.tz)
+            if go["min"] > (150 if not n else 100) or (go.get("est") and go["min"] > 25):
+                continue  # sefer bulunamadı ya da çok uzun
+            if self._try(row, st, p, mk(20) - timedelta(minutes=km((p["lat"], p["lng"]), self.base) * 1.2), day, kind="sight" if n else "trip"):
+                n += 1
+        if n < 2:
+            return None
+        if not lunch:
+            self._meal(row, st, "Öğle yemeği", 50)
+        ret = self.router.go(st["pos"], self.base, st["t"], self.tz)
+        back = st["t"] + timedelta(minutes=ret["min"])
+        if ret.get("est") or back > mk(22):
+            return None
+        self._add(row, st["t"], back, "move", "Şehre dönüş", text=ret["how"], link=ret["link"], **path(ret))
+        if back <= mk(21, 15):
+            st["t"] = max(back, mk(18, 45))
+            self._meal(row, st, "Akşam yemeği", 70)
+        return row
 
     def _pick_trip(self, ranked, day) -> dict | None:
         for r in ranked[:4]:
@@ -603,6 +670,10 @@ class StayPlanner:
             self._add(row, m["leave"], m["be_there"], "move", "Havalimanına geçiş" if fl else "Gara geçiş", text=tout["how"] + (" Terminalini biletinden kontrol et." if fl else ""), link=tout.get("link"), **path(tout))
             self._add(row, m["be_there"], m["depart"], "depart", "Uçuş" if fl else "Kalkış", text=self.stay.get("out_text"))
 
+    def _breakfast(self, row, before):
+        a = before - timedelta(minutes=45)
+        self._add(row, a, before, "meal", "Kahvaltı", text="Otelinde kahvaltı varsa orada yap.")
+
     def _meal(self, row, st, name, minutes, food=""):
         a = st["t"]
         st["t"] = a + timedelta(minutes=minutes)
@@ -648,6 +719,8 @@ class StayPlanner:
         mk = lambda h, m=0: datetime(day.year, day.month, day.day, h, m)
         dt = mk(18) if end <= mk(20, 30) else mk(18, 45)  # sabaha karşı uçuş varsa erken yemek
         lunch, dinner = d["a"] >= mk(14, 30) or end <= mk(12, 30), end <= dt or d["a"] >= mk(20, 45)
+        if d["a"] <= mk(10) and end >= mk(10, 30):
+            self._breakfast(row, d["a"])
         back = 25  # akşam otele dönüş payı
         queue, late = list(wanted), []
         shop_done = outlet is None
@@ -664,7 +737,7 @@ class StayPlanner:
                     continue
                 self.notes.append(f"{outlet['name']} {day.day}.{day.month} gününe sığmadı.")
             if not dinner and st["t"] >= dt:
-                self._meal(row, st, "Akşam yemeği", 70, "" if row["items"] and any(i["kind"] == "meal" and i.get("text") for i in row["items"]) else row["food"])
+                self._meal(row, st, "Akşam yemeği", 70, "" if row["items"] and any(i["name"] == "Öğle yemeği" and i.get("text") for i in row["items"]) else row["food"])
                 dinner = True
                 continue
             placed = False
@@ -699,6 +772,7 @@ class StayPlanner:
         row["trip"] = True
         go, pos = trip["go"], (trip["lat"], trip["lng"])
         st = {"t": mk(8, 30) + timedelta(minutes=go["min"]), "pos": pos}
+        self._breakfast(row, mk(8, 30))
         self._add(row, mk(8, 30), st["t"], "move", f"{trip['name_tr']} yolu", text=go["how"], link=go["link"], **path(go))
         self.used.add(_key(trip))
         self._add(row, st["t"], st["t"] + timedelta(minutes=20), "trip", trip["name_tr"], text=trip["why"], url=trip.get("url"), lat=round(pos[0], 5), lng=round(pos[1], 5))

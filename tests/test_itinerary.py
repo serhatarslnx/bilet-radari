@@ -163,3 +163,46 @@ def test_airport_transfer_uses_route():
     assert mv["b"] == "15:15" and mv["legs"][0]["line"] == "100E"
     out = p["days"][-1]["items"][1]
     assert out["legs"] == [{"m": "taksi", "min": 26}] and out["a"] == "01:54"
+
+
+def test_tour_descriptions_and_venues():
+    class F(Finder):
+        def resolve(self, name, centre, max_km):
+            pos = {"Bazilika": 47.79, "Kale": 47.785}.get(name)
+            return spot(200 + len(name), name=name, lat=pos, km=33) if pos else None
+
+        def overpass(self, q):
+            assert "Kiado" in q
+            return [{"lat": 47.504, "lon": 19.051, "tags": {"name": "Kiadó Kocsma", "opening_hours": "Mo-Su 08:00-22:00"}}]
+
+    class R(Router):
+        def go(self, a, b, when, tz=None, arrive_by=False):
+            return {"min": 60 if abs(a[0] - b[0]) > 0.2 else 12, "how": "tren", "link": "x"}
+
+    class AI:
+        used = "g"
+
+        def ask(self, prompt, schema=None):
+            assert "Otel" not in prompt
+            v = [{"name": "Kiado", "order": "çorba", "why": "yerel"}, {"name": "Hayalet", "order": "x", "why": "y"}]
+            if schema:
+                return {"days": [{"date": "2027-03-05", "summary": "Güzel gün.", "breakfast": [], "lunch": v, "dinner": []}], "must_do": [{"name": "Tekne", "why": "x"}],
+                        "places": [{"id": f"p{i}", "name_tr": f"Ad {i}", "why": "neden", "see": "ne", "price": "3.000 HUF", "price_eur": 7.5} for i in range(40)],
+                        "must_eat": [{"name": "Gulaş", "what": "et", "where": ["Kiado", "Yok"]}], "must_drink": []}
+            it = [{"id": f"s{i}", "name_tr": f"TR {i}", "minutes": 60, "tip": ""} for i in (1, 2, 3)]
+            return {"days": [{"date": "2027-03-05", "theme": "T", "food": "", "items": it}], "backup": [], "outlet_id": "o0", "outlet_date": "2027-03-08", "day_trip_date": "2027-03-07",
+                    "day_trips": [{"title": "Tuna Dirseği", "why": "güzel", "stops": [{"id": "new:Bazilika", "name_tr": "B", "minutes": 60}, {"id": "new:Kale", "name_tr": "K", "minutes": 60}]}]}
+    p = I.make({"stays": [STAY]}, NOW, F(), R(), AI())["stays"][0]
+    assert "error" not in p, p
+    trip = next(d for d in p["days"] if d["date"] == "2027-03-07")
+    assert trip["theme"] == "Günübirlik: Tuna Dirseği" and [i["kind"] for i in trip["items"] if i["kind"] in ("trip", "sight")] == ["trip", "sight"]
+    d = next(x for x in p["days"] if x["date"] == "2027-03-05")
+    assert d["summary"] == "Güzel gün." and d["items"][0]["name"] == "Kahvaltı"
+    s = next(i for i in d["items"] if i["kind"] == "sight")
+    assert (s["name"], s["orig"], s["why"], s["cost"], s["eur"]) == ("Ad 0", "Yer 1", "neden", "3.000 HUF", 7.5) or s["why"] == "neden"
+    lunch = next(i for i in d["items"] if i["name"] == "Öğle yemeği")["venues"]
+    assert [(v["name"], bool(v.get("ok"))) for v in lunch] == [("Kiado", True), ("Hayalet", False)]
+    assert p["musts"]["eat"][0]["where"][0]["ok"] and "ok" not in p["musts"]["eat"][0]["where"][1]
+    for d in p["days"]:
+        for a, b in zip(d["items"], d["items"][1:]):
+            assert a["b"] <= b["a"], (d["date"], a, b)
