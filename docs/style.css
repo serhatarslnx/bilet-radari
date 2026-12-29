@@ -323,3 +323,37 @@ nav.tabs a[aria-current=page] { color: var(--magenta); font-weight: 600; }
 .htable table { border-collapse: collapse; width: 100%; margin-top: 6px; font-variant-numeric: tabular-nums; }
 .htable th, .htable td { text-align: left; padding: 4px 8px 4px 0; border-bottom: 1px solid var(--grid); }
 .htable th { font-weight: 600; color: var(--ink-2); font-size: 14px; }
+
+/* ---------- bölümler ve gezi planı ---------- */
+.mtabs { display: flex; margin: 18px 0 6px; }
+.mtabs button { flex: 1; min-height: 44px; padding: 0 6px; font-weight: 600; }
+.mod[hidden] { display: none; }
+.field > label.check { display: flex; font-weight: 500; }
+.check small.hint { font-weight: 400; display: block; font-size: 13px; color: var(--ink-2); }
+.hotel.picked { border-left-color: var(--magenta); }
+.pickh { min-height: 40px; margin-top: 6px; }
+.linkbtn { border: 0; background: none; padding: 0; font: inherit; font-weight: 600; color: inherit; text-decoration: underline; cursor: pointer; }
+.plan h3 { margin-bottom: 4px; }
+.pbase { list-style: none; margin: 8px 0 12px; padding: 0; }
+.pbase li { padding: 8px 0; border-top: 1px solid var(--grid); }
+.pbase input[type=time] { width: auto; min-height: 36px; padding: 2px 6px; }
+.plan .ld { color: var(--ink-2); font-size: 14px; }
+.pnotes { margin: 8px 0; padding-left: 18px; font-size: 14px; }
+.pday { border-top: 1px solid var(--grid); }
+.pday summary { padding: 12px 0; min-height: 44px; cursor: pointer; }
+.pday summary b { font-size: 18px; }
+.pday summary span { color: var(--ink-2); }
+.pday ol { list-style: none; margin: 0 0 14px; padding: 0; }
+.pday li { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 0 10px; padding: 7px 0; }
+.pday .pt { font: 600 16px/1.35 var(--font-num); }
+.pday .pt small { display: block; font-weight: 500; font-size: 13px; color: var(--ink-2); }
+.pday li > div { border-left: 3px solid var(--water-4); padding-left: 10px; overflow-wrap: anywhere; }
+.pday li.mv { padding: 2px 0; font-size: 14px; color: var(--ink-2); }
+.pday li.mv .pt { font-size: 13px; font-weight: 500; }
+.pday li.mv > div { border-left: 3px dotted var(--grid); }
+.pday li.mv a { color: inherit; }
+.pday li.meal > div, .pday li.free > div, .pday li.hotel > div { border-left-color: var(--grid); }
+.pday li.trip > div, .pday li.outlet > div { border-left-color: var(--magenta); }
+.pday .ltag { padding: 0 6px; border: 1px solid var(--ink-2); border-radius: 3px; font-size: 13px; color: var(--ink-2); }
+.pday .pl { display: flex; gap: 16px; font-size: 14px; font-weight: 600; margin-top: 2px; }
+.pday .pl a { padding: 4px 0; }

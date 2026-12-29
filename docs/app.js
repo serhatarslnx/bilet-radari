@@ -97,7 +97,7 @@ const gh = {
 };
 
 /* ---------- uygulama durumu ---------- */
-const S = { trips: [], tripsSha: null, results: null, hotels: null, hotelTab: {}, settings: {}, settingsSha: null, places: null, run: null, loaded: false, error: null };
+const S = { plans: null, planReq: { version: 1, plans: {} }, planReqSha: null, tab: {}, trips: [], tripsSha: null, results: null, hotels: null, hotelTab: {}, settings: {}, settingsSha: null, places: null, run: null, loaded: false, error: null };
 
 async function loadAll() {
   S.error = null;
@@ -108,11 +108,13 @@ async function loadAll() {
       S.trips = store.get("radar.demoTrips", null) || t.trips;
       S.results = r;
       S.hotels = h;
+      S.plans = await fetch("demo/plans.json").then((x) => x.json()).catch(() => null);
       S.settings = store.get("radar.demoSettings", {});
     } else {
       const t = await gh.getJson("config/trips.json").catch((e) => { if (e.status === 404) return { data: { trips: [] }, sha: null }; throw e; });
       S.trips = t.data.trips || []; S.tripsSha = t.sha;
       [S.results, S.hotels] = await Promise.all([gh.getRaw("data/results.json").catch(() => null), gh.getRaw("data/hotels.json").catch(() => null)]);
+      await loadPlans();
       const s = await gh.getJson("config/settings.json").catch(() => ({ data: {}, sha: null }));
       S.settings = s.data; S.settingsSha = s.sha;
       pollRun();
@@ -121,6 +123,12 @@ async function loadAll() {
     S.error = e.message;
   }
   S.loaded = true;
+}
+
+async function loadPlans() {
+  const [d, q] = await Promise.all([gh.getRaw("data/plans.json").catch(() => null), gh.getJson("config/plans.json").catch(() => null)]);
+  S.plans = d;
+  if (q) { S.planReq = q.data; S.planReqSha = q.sha; }
 }
 
 async function loadPlaces() {
@@ -169,6 +177,8 @@ async function pollRun() {
     if (running) pollTimer = setTimeout(pollRun, 15000);
     else if (was) {
       S.results = await gh.getRaw("data/results.json").catch(() => S.results);
+      S.hotels = await gh.getRaw("data/hotels.json").catch(() => S.hotels);
+      await loadPlans();
       toast(run.conclusion === "success" ? "Tarama bitti, sonuçlar güncellendi." : "Tarama hatayla bitti. Ayrıntı GitHub Actions sayfasında.", run.conclusion !== "success");
       route();
     }
@@ -187,11 +197,14 @@ function renderStatus() {
 /* ---------- yardımcılar ---------- */
 const resultFor = (id) => S.results?.trips?.find((t) => t.id === id);
 const cur = () => S.results?.currency || S.settings.currency || "TRY";
-const routeText = (t) => [t.route.origins, ...t.route.stops.map((s) => s.places), t.route.destinations]
+const MODULES = { travel: "Yolculuk", hotels: "Konaklama", itinerary: "Gezi planı" };
+const hasMod = (t, m) => t[m] !== false && (m !== "hotels" || S.settings?.hotels?.enabled !== false);
+const routeText = (t) => (hasMod(t, "travel") ? [t.route.origins, ...t.route.stops.map((s) => s.places), t.route.destinations] : t.route.stops.map((s) => s.places))
   .map((ps) => ps.map((p) => p.label).join(" / ") || "?").join(" → ");
 
 function windowText(t) {
   const w = t.window;
+  if (!hasMod(t, "travel")) return fmtRange(w.start, toISO(addDays(parseISO(w.start), totalDays(t) - 1)));
   if (w.mode === "month") { const [y, m] = w.month.split("-").map(Number); return `${MONTHS_LONG[m - 1]} ${y} boyunca`; }
   return `${fmtRange(w.start, w.end)} aralığı`;
 }
@@ -352,7 +365,7 @@ function renderList() {
     const r = resultFor(t.id), h = r?.headline;
     html += `<li><a class="trip ${t.active === false ? "inactive" : ""}" href="#/trip/${encodeURIComponent(t.id)}">
       <h2>${esc(t.name)}</h2>
-      <div class="price">${h ? `<b>${fmtMoney(h.total, cur())}</b><small>${fmtRange(h.start, h.end)}, ${h.total_days} gün</small>` : `<small>${t.active === false ? "Duraklatıldı" : r?.message ? "Sonuç yok" : "Tarama bekleniyor"}</small>`}</div>
+      <div class="price">${!hasMod(t, "travel") ? `<small>${Object.keys(MODULES).filter((m) => hasMod(t, m)).map((m) => MODULES[m]).join(" ve ")}</small>` : h ? `<b>${fmtMoney(h.total, cur())}</b><small>${fmtRange(h.start, h.end)}, ${h.total_days} gün</small>` : `<small>${t.active === false ? "Duraklatıldı" : r?.message ? "Sonuç yok" : "Tarama bekleniyor"}</small>`}</div>
       <div class="route">${esc(routeText(t))}</div>
       <div class="when">${esc(windowText(t))}, ${totalDays(t)} gün${t.frequency === "hourly" ? ", saatlik kontrol" : ""}</div>
       ${listTrend(r)}
@@ -497,11 +510,14 @@ function renderDetail(id) {
   const td = totalDays(t);
   const variation = Number(t.stay_variation || 0);
   const alt = variation ? ` (${[...Array(variation)].map((_, i) => [td - i - 1, td + i + 1]).flat().filter((x) => x > 0).sort((a, b) => a - b).join(", ")} gün de deneniyor)` : "";
+  const mods = Object.keys(MODULES).filter((m) => hasMod(t, m));
+  const tab = mods.includes(S.tab[id]) ? S.tab[id] : mods[0];
+  const travel = hasMod(t, "travel");
   let html = `<section class="detail-head"><h2>${esc(t.name)}</h2>
     <p>${esc(routeText(t))}</p>
-    <p>${esc(windowText(t))}${t.flex_days ? `, ±${t.flex_days} gün esneklik` : ""}, ${td} gün${alt}</p>
+    ${!travel ? `<p>${esc(windowText(t))}, ${td} gün</p>` : `<p>${esc(windowText(t))}${t.flex_days ? `, ±${t.flex_days} gün esneklik` : ""}, ${td} gün${alt}</p>
     <p>${BAGS[t.bags || "checked"]}, ${t.passengers || 1} yolcu${t.target_price ? `, hedef ${fmtMoney(t.target_price, curr)}` : ""}</p>
-    <p>${t.frequency === "hourly" ? "Saatte bir kontrol ediliyor" : `Günde bir kontrol ediliyor (${String(S.settings.daily_hour ?? 6).padStart(2, "0")}:00 sonrası)`}</p>`;
+    <p>${t.frequency === "hourly" ? "Saatte bir kontrol ediliyor" : `Günde bir kontrol ediliyor (${String(S.settings.daily_hour ?? 6).padStart(2, "0")}:00 sonrası)`}</p>`}`;
   if (h) html += `<div class="headline"><b>${fmtMoney(h.total, curr)}</b><span>${fmtRange(h.start, h.end)}, ${fmtDow(h.start)}–${fmtDow(h.end)}, ${h.total_days} gün</span></div>`;
   html += `<div class="row" style="margin-top:12px">
       <button class="btn primary" id="scan">Şimdi tara</button>
@@ -512,8 +528,9 @@ function renderDetail(id) {
   else if (r.message) html += `<p class="banner">${esc(r.message)}</p>`;
   if (r?.stale) html += `<p class="banner">Bu sonuçlar ${fmtWhen(r.searched_at)} tarihli, seyahat duraklatılmış.</p>`;
   if (r?.partial) html += `<p class="banner">Sorgu sınırı dolduğu için bazı tarihler taranamadı. Ayarlar'dan sınırı artırabilir ya da esnekliği azaltabilirsin.</p>`;
-  html += ribbon(r, curr);
-  html += historyHtml(r, curr);
+  if (mods.length > 1) html += `<div class="seg mtabs" role="group" aria-label="Bölüm">${mods.map((m) => `<button type="button" data-mtab="${m}" aria-pressed="${m === tab}">${MODULES[m]}</button>`).join("")}</div>`;
+  html += `<div class="mod" data-mod="travel" ${tab === "travel" ? "" : "hidden"}>`;
+  if (travel) html += ribbon(r, curr) + historyHtml(r, curr);
 
   const hasAlt = [t.route.origins, ...t.route.stops.map((x) => x.places), t.route.destinations].some((l) => l.length > 1);
   (r?.groups || []).forEach((g, gi) => {
@@ -535,13 +552,14 @@ function renderDetail(id) {
     html += `</section>`;
   });
 
-  html += `<div id="hotels">${hotelsHtml(t, r)}</div>`;
+  html += `</div><div class="mod" data-mod="hotels" id="hotels" ${tab === "hotels" ? "" : "hidden"}>${hotelsHtml(t, r)}</div>
+    <div class="mod" data-mod="itinerary" id="itin" ${tab === "itinerary" ? "" : "hidden"}>${hasMod(t, "itinerary") ? planHtml(t, r) : ""}</div>`;
 
   if (S.results) {
     const res = S.results;
     const errs = (res.errors || []).filter((e) => e.trip_id === id);
     html += `<div class="meta">
-      <p>${r?.searched_at ? `Taranma: ${fmtWhen(r.searched_at)}. ` : ""}${r?.query_count ? `${r.query_count} gün/güzergah sorgulandı. ` : ""}${res.mock ? "Fiyatlar demo amaçlı üretildi. " : ""}Valizli fiyatlar Google'ın havayollarından aldığı tahmini ücretlerle hesaplanır.</p>
+      <p>${r?.searched_at ? `Taranma: ${fmtWhen(r.searched_at)}. ` : ""}${r?.query_count ? `${r.query_count} gün/güzergah sorgulandı. ` : ""}${res.mock ? "Fiyatlar demo amaçlı üretildi. " : ""}</p>
       ${(res.notes || []).length ? `<ul>${res.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}
       ${errs.length ? `<details><summary>${errs.length} sorgu başarısız oldu</summary><ul>${errs.map((e) => `<li>${esc(e.route)} ${fmtDate(e.date)}, ${esc(e.provider)}: ${esc(e.error)}</li>`).join("")}</ul></details>` : ""}
       <p style="margin-top:18px"><button class="btn danger" id="del">Seyahati sil</button></p>
@@ -551,6 +569,8 @@ function renderDetail(id) {
   requestAnimationFrame(drawRoute);
   requestAnimationFrame(() => drawTrend(r));
   bindHotelTabs(t, r);
+  bindPlan(t, r);
+  $$("[data-mtab]").forEach((b) => (b.onclick = () => openTab(t.id, b.dataset.mtab)));
 
   $("#scan").onclick = async (ev) => {
     if (isDemo()) { toast("Demo modunda tarama yapılamaz. Önce Ayarlar'dan depoyu bağla.", true); return; }
@@ -574,6 +594,113 @@ function renderDetail(id) {
   };
 }
 
+function openTab(id, m) {
+  S.tab[id] = m;
+  $$("[data-mtab]").forEach((x) => x.setAttribute("aria-pressed", x.dataset.mtab === m));
+  $$(".mod").forEach((x) => (x.hidden = x.dataset.mod !== m));
+  if (m === "travel") { drawRoute(); drawTrend(); }
+}
+
+/* ---------- gezi planı ---------- */
+// Seçilen otel bu cihazda tutulur; plan istenince otelin bilgisi isteğin içine kopyalanır.
+const picks = () => store.get("radar.hotelPick", {});
+// En uygun tarih değişince otel anahtarı da değişir; aynı şehirde daha önce seçilen otel listede varsa o geçerli kalır.
+const pickName = (key) => {
+  const all = picks(), names = S.hotels?.stays?.[key]?.hotels?.map((h) => h.name) || [];
+  if (key in all) return all[key];
+  return Object.entries(all).reverse().find(([k, n]) => n && k.split("|")[0] === key.split("|")[0] && names.includes(n))?.[1];
+};
+const pickedHotel = (key) => S.hotels?.stays?.[key]?.hotels?.find((h) => h.name === pickName(key));
+const planTimes = (id) => store.get("radar.planTimes", {})[id] || {};
+
+// Planın dayandığı duraklar: yolculuk varsa en uygun seçeneğin saatleri, yoksa elle girilen saatler.
+function planStays(t, r) {
+  const o = r?.headline || r?.fixed;
+  if (!o) return [];
+  const legs = o.legs, tm = planTimes(t.id);
+  return t.route.stops.map((s, i) => {
+    const a = legs[i], b = legs[i + 1];
+    if (!a || !b) return null;
+    const place = s.places.find((p) => p.label === o.places?.[i + 1]) || s.places[0];
+    const cin = toISO(addDays(parseISO(a.date), Number(a.arrive_day_offset) || 0));
+    const mode = (l) => (!l.mode || l.provider === "none" && !l.depart ? null : l.mode === "flight" ? "flight" : "train");
+    const text = (l) => [l.carrier, (l.note || "").split(",")[0].length < 30 ? (l.note || "").split(",")[0] : "", l.origin && `${l.origin} → ${l.destination}`].filter(Boolean).join(", ");
+    const key = (r.hotel_stays || []).find((x) => x.stop === i)?.key;
+    const h = key && pickedHotel(key);
+    return {
+      label: place.label, city: place.rail || place.label, key,
+      arrive: `${cin}T${a.arrive || tm[`a${i}`] || "12:00"}`, depart: `${b.date}T${b.depart || tm[`d${i}`] || "18:00"}`,
+      in_mode: mode(a), out_mode: mode(b), in_text: a.mode ? text(a) : "", out_text: b.mode ? text(b) : "", needA: !a.arrive, needD: !b.depart,
+      hotel: h ? { name: h.name, lat: h.lat, lng: h.lng, airport: h.airport, station: h.station } : null,
+    };
+  }).filter(Boolean);
+}
+const planBody = (stays) => stays.map(({ key, needA, needD, ...s }) => s);
+const KIND = { arrive: "Varış", move: "Ulaşım", hotel: "Konaklama", sight: "", meal: "Yemek", free: "Mola", outlet: "Outlet", trip: "Günübirlik", depart: "Dönüş" };
+
+function planItem(i) {
+  const map = i.lat ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${i.orig || i.name}`)}%20${i.lat},${i.lng}` : "";
+  if (i.kind === "move") return `<li class="mv"><span class="pt">${esc(i.a)}</span><div>${i.name ? `<b>${esc(i.name)}</b> ` : ""}${i.link ? `<a href="${esc(i.link)}" target="_blank" rel="noopener">${esc(i.text)}</a>` : esc(i.text || "")}</div></li>`;
+  const hours = i.hours ? `<div class="ld">Açık: ${esc(i.hours)}${i.unsure && /\d/.test(i.hours) ? " (o gün açık mı, kontrol et)" : ""}</div>` : "";
+  const links = [map && `<a href="${esc(map)}" target="_blank" rel="noopener">Harita</a>`, i.url && /^https?:/.test(i.url) && `<a href="${esc(i.url)}" target="_blank" rel="noopener">${i.kind === "trip" ? "Rehber" : "Resmi site"}</a>`].filter(Boolean).join(" ");
+  return `<li class="${i.kind}"><span class="pt">${esc(i.a)}<small>${esc(i.b)}</small></span><div>
+    <b>${esc(i.name)}</b>${i.kind === "outlet" || i.kind === "trip" ? ` <span class="ltag">${KIND[i.kind]}</span>` : ""}${i.orig ? `<div class="ld">${esc(i.orig)}</div>` : ""}
+    ${i.text ? `<div>${esc(i.text)}</div>` : ""}${hours}${i.price ? `<div class="ld">Ücret notu: ${esc(i.price)}</div>` : ""}${links ? `<div class="pl">${links}</div>` : ""}</div></li>`;
+}
+
+function planHtml(t, r) {
+  const stays = planStays(t, r);
+  const done = S.plans?.plans?.[t.id], req = S.planReq?.plans?.[t.id];
+  let html = `<section class="plan"><h3>Gezi planı</h3>`;
+  if (!stays.length) return html + `<p>Plan, yolculuk sonuçları gelince hazırlanabilir. Önce bir tarama yap.</p></section>`;
+  const waiting = req && req.requested_at !== done?.requested_at;
+  const changed = req && !waiting && JSON.stringify(planBody(stays)) !== JSON.stringify(req.stays);
+  html += `<ul class="pbase">${stays.map((s, i) => `<li><b>${esc(s.label)}</b> ${fmtDate(s.arrive.slice(0, 10))} ${s.needA ? `<input type="time" data-ptime="a${i}" value="${s.arrive.slice(11)}" aria-label="${esc(s.label)} varış saati">` : s.arrive.slice(11)} – ${fmtDate(s.depart.slice(0, 10))} ${s.needD ? `<input type="time" data-ptime="d${i}" value="${s.depart.slice(11)}" aria-label="${esc(s.label)} ayrılış saati">` : s.depart.slice(11)}
+      <div class="ld">${s.hotel ? `Otel: ${esc(s.hotel.name)}` : `Otel seçilmedi, plan şehir merkezine göre yapılır.${hasMod(t, "hotels") && s.key ? ` <button type="button" class="linkbtn" data-gohotel="${i}">Otel seç</button>` : ""}`}</div></li>`).join("")}</ul>`;
+  if (changed) html += `<p class="banner">Uçuş, saat ya da otel seçimin bu plandan sonra değişti. Aşağıdaki plan eski bilgilere göre.</p>`;
+  html += waiting ? `<p class="banner">Plan hazırlanıyor. Genelde birkaç dakika sürer, sıradaki tarama varsa onun bitmesini bekler.</p>` : "";
+  html += `<button class="btn ${done && !changed ? "" : "accent"}" id="mkplan" ${waiting ? "disabled" : ""}>${done ? "Planı yenile" : "Gezi planı yap"}</button>`;
+  if (done) {
+    const ai = done.stays.some((s) => s.ai);
+    html += `<p class="hmeta">${fmtWhen(done.at)} tarihinde hazırlandı. ${ai ? "Yerleri Gemini seçti; konum, açılış saati ve ulaşım açık kaynaklardan." : "Gemini kullanılmadı; yerler bilinirlik sırasına göre seçildi."}${done.ref_timetable ? " Bu tarihin şehir içi tarifesi henüz yayımlanmadığı için ulaşım, yakın bir tarihin aynı günündeki seferlere göre hesaplandı." : ""} Gitmeden önce açılış saatlerini resmi sitelerden kontrol et.</p>`;
+    const sel = Math.min(S.planTab?.[t.id] || 0, done.stays.length - 1), s = done.stays[sel];
+    if (done.stays.length > 1) html += `<div class="seg htabs" role="group" aria-label="Şehir">${done.stays.map((x, i) => `<button type="button" data-ptab="${i}" aria-pressed="${i === sel}">${esc(x.label)}</button>`).join("")}</div>`;
+    if (s.error) html += `<p class="banner">${esc(s.error)}</p>`;
+    if (s.notes?.length) html += `<ul class="pnotes">${s.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>`;
+    s.days.forEach((d, i) => {
+      if (!d.items.length) return;
+      html += `<details class="pday" ${i === 0 ? "open" : ""}><summary><b>${fmtDate(d.date)} ${fmtDow(d.date)}</b> <span>${esc(d.theme || `${d.items.filter((x) => ["sight", "outlet", "trip"].includes(x.kind)).length} durak`)}</span></summary><ol>${d.items.map(planItem).join("")}</ol></details>`;
+    });
+    if (s.wikivoyage) html += `<p class="hmeta">Yer bilgileri: <a href="https://en.wikivoyage.org/wiki/${encodeURIComponent(s.wikivoyage)}" target="_blank" rel="noopener">Wikivoyage</a> (CC BY-SA), Wikidata, © OpenStreetMap katkıcıları. Ulaşım: Transitous.</p>`;
+  }
+  return html + `</section>`;
+}
+
+function bindPlan(t, r) {
+  const redraw = () => { $("#itin").innerHTML = planHtml(t, r); bindPlan(t, r); };
+  $$("[data-ptab]").forEach((b) => (b.onclick = () => { (S.planTab = S.planTab || {})[t.id] = Number(b.dataset.ptab); redraw(); }));
+  $$("[data-gohotel]").forEach((b) => (b.onclick = () => { S.hotelTab[t.id] = Number(b.dataset.gohotel); $("#hotels").innerHTML = hotelsHtml(t, r); bindHotelTabs(t, r); openTab(t.id, "hotels"); scrollTo(0, 0); }));
+  $$("[data-ptime]").forEach((el) => (el.onchange = () => {
+    const all = store.get("radar.planTimes", {});
+    all[t.id] = { ...all[t.id], [el.dataset.ptime]: el.value };
+    store.set("radar.planTimes", all);
+    redraw();
+  }));
+  const b = $("#mkplan");
+  if (b) b.onclick = async () => {
+    if (isDemo()) { toast("Demo modunda plan yapılamaz. Önce Ayarlar'dan depoyu bağla.", true); return; }
+    b.disabled = true;
+    const old = S.planReq.plans[t.id];
+    S.planReq.plans[t.id] = { requested_at: new Date().toISOString(), stays: planBody(planStays(t, r)) };
+    try {
+      await queued(() => putWithRetry("config/plans.json", S.planReq, "planReqSha", `${t.name}: gezi planı istendi`));
+      toast("Gezi planı sıraya alındı.");
+      setTimeout(pollRun, 6000);
+    } catch (e) { if (old) S.planReq.plans[t.id] = old; else delete S.planReq.plans[t.id]; toast(e.message, true); }
+    redraw();
+  };
+}
+
 /* ---------- oteller ---------- */
 const STATION_TYPE = { Subway: "metro", Train: "tren", "Light rail": "hafif raylı", Tram: "tramvay", Bus: "otobüs" };
 const HL_START = [[/^Guests liked the /i, "Misafirler beğenmiş: "], [/^Guests praised the /i, "Övülen: "],
@@ -588,7 +715,8 @@ function hlTitle(s) {
   return s;
 }
 
-function hotelHtml(h, nights, rate) {
+function hotelHtml(h, nights, rate, key) {
+  const on = key && pickName(key) === h.name;
   const eur = (v) => fmtMoney(v, "EUR");
   const prices = [];
   if (h.price_room_only) prices.push(`<span><b>${eur(h.price_room_only)}</b> kahvaltısız</span>`);
@@ -601,7 +729,7 @@ function hotelHtml(h, nights, rate) {
   const air = ap && (ap.transit || ap.taxi) ? `Havalimanından ${[ap.transit && `toplu taşımayla ${ap.transit} dk`, ap.taxi && `taksiyle ${ap.taxi} dk`].filter(Boolean).join(", ")}` : "";
   const bath = h.private_bath ? "Özel banyolu oda" : "Banyo bilgisi Google'da yok";
   const quotes = (h.highlights || []).filter((x) => x.quote);
-  return `<li class="hotel${h.near_rail ? " near" : ""}">
+  return `<li class="hotel${h.near_rail ? " near" : ""}${on ? " picked" : ""}">
     <div class="hn"><a href="${esc(h.link)}" target="_blank" rel="noopener">${esc(h.name)}</a></div>
     <div class="hscore"><b>${h.score ?? "–"}</b><small>/100</small></div>
     <div class="hp">${prices.join("")}</div>
@@ -610,20 +738,21 @@ function hotelHtml(h, nights, rate) {
     ${air ? `<div class="hd">${air}</div>` : ""}
     ${h.summary ? `<div class="hs">${esc(h.summary)}</div>` : ""}
     ${quotes.length ? `<details class="hq"><summary>Öne çıkan yorumlar</summary>${quotes.map((q) => `<p><b>${esc(hlTitle(q.title))}</b><br>“${esc(q.quote)}”</p>`).join("")}</details>` : ""}
+    ${key ? `<div class="hd"><button type="button" class="btn ${on ? "primary" : ""} pickh" data-hpick="${esc(h.name)}" aria-pressed="${!!on}">${on ? "Seçildi" : "Bu oteli seç"}</button></div>` : ""}
   </li>`;
 }
 
 function hotelsHtml(t, r) {
   if (t.hotels === false || S.settings?.hotels?.enabled === false) return "";
   const stays = r?.hotel_stays || [];
-  if (!stays.length) return r?.headline ? `<section class="hotels"><h3>Oteller</h3><p>Otel önerileri bir sonraki taramada eklenecek.</p></section>` : "";
+  if (!stays.length) return r?.headline || r?.fixed ? `<section class="hotels"><h3>Oteller</h3><p>Otel önerileri bir sonraki taramada eklenecek.</p></section>` : "";
   const sel = Math.min(S.hotelTab[t.id] || 0, stays.length - 1);
   const s = stays[sel];
   const e = S.hotels?.stays?.[s.key];
   const rate = S.results?.eur_rate;
   const hc = { min_score: 80, max_eur: 150, max_eur_ext: 200, count: 20, ...(S.settings.hotels || {}) };
   let html = `<section class="hotels"><h3>Oteller</h3>
-    <p>En uygun seçeneğin tarihleriyle. Fiyatlar gecelik, vergiler dahil, ${s.adults || 1} kişilik oda. Puanı ${hc.min_score}/100 ve üzeri oteller; özel banyosu teyitli olanlar ve metro ya da tren istasyonuna yakın olanlar öncelikli, liste ucuzdan pahalıya.</p>`;
+    <p>${r.fixed ? "Seçtiğin tarihlerle" : "En uygun seçeneğin tarihleriyle"}. Fiyatlar gecelik, vergiler dahil, ${s.adults || 1} kişilik oda. Puanı ${hc.min_score}/100 ve üzeri oteller; özel banyosu teyitli olanlar ve metro ya da tren istasyonuna yakın olanlar öncelikli, liste ucuzdan pahalıya.</p>`;
   if (stays.length > 1) html += `<div class="seg htabs" role="group" aria-label="Durak">${stays.map((x, i) => `<button type="button" data-htab="${i}" aria-pressed="${i === sel}">${esc(x.label)}</button>`).join("")}</div>`;
   html += `<p class="hwhen"><b>${esc(s.label)}</b>, ${fmtRange(s.checkin, s.checkout)}, ${s.nights} gece</p>`;
   if (!e) html += `<p class="banner">Bu durak için otel araması sırada, bir sonraki taramada gelir.</p>`;
@@ -632,7 +761,7 @@ function hotelsHtml(t, r) {
   else {
     const lim = e.extended ? `${fmtMoney(hc.max_eur, "EUR")} sınırında yeterli otel çıkmadığı için ${fmtMoney(e.limit_eur, "EUR")}'ya kadar genişletildi` : `${fmtMoney(e.limit_eur, "EUR")} sınırı içinde`;
     html += `<p class="hmeta">${e.hotels.length} otel, ${lim}. ${e.pool ? `${e.pool} otel tarandı. ` : ""}${e.mock ? "Demo verisi. " : ""}Güncelleme: ${fmtWhen(e.searched_at)}.</p>
-      <ol class="hotel-list">${e.hotels.map((h) => hotelHtml(h, s.nights, rate)).join("")}</ol>
+      <ol class="hotel-list">${e.hotels.map((h) => hotelHtml(h, s.nights, rate, hasMod(t, "itinerary") ? s.key : null)).join("")}</ol>
       <p class="hmeta">Otel adına dokununca Google Otel sayfası bu tarihlerle açılır; oradan rezervasyon sitelerini karşılaştırabilirsin.</p>`;
   }
   return html + `</section>`;
@@ -643,6 +772,21 @@ function bindHotelTabs(t, r) {
     S.hotelTab[t.id] = Number(b.dataset.htab);
     $("#hotels").innerHTML = hotelsHtml(t, r);
     bindHotelTabs(t, r);
+  }));
+  $$("[data-hpick]", $("#hotels")).forEach((b) => (b.onclick = () => {
+    const key = r.hotel_stays[Math.min(S.hotelTab[t.id] || 0, r.hotel_stays.length - 1)].key;
+    const all = picks();
+    all[key] = pickName(key) === b.dataset.hpick ? null : b.dataset.hpick;
+    store.set("radar.hotelPick", all);
+    $$("[data-hpick]", $("#hotels")).forEach((x) => {
+      const on = all[key] === x.dataset.hpick;
+      x.textContent = on ? "Seçildi" : "Bu oteli seç";
+      x.classList.toggle("primary", on);
+      x.setAttribute("aria-pressed", on);
+      x.closest(".hotel").classList.toggle("picked", on);
+    });
+    if ($("#itin")) { $("#itin").innerHTML = planHtml(t, r); bindPlan(t, r); }
+    toast(all[key] ? "Otel seçildi. Gezi planı bölümünden planını yapabilirsin." : "Otel seçimi kaldırıldı.");
   }));
 }
 
@@ -716,6 +860,8 @@ function renderEdit(id) {
   }
   setChrome(existing ? "Seyahati düzenle" : "Yeni seyahat", !!existing, existing ? "list" : "new");
   const t = draft, w = t.window;
+  const travel = t.travel !== false;
+  if (!travel && w.mode === "month") { w.mode = "range"; w.start = w.start || `${w.month}-01`; }
   const chips = (list, slot) => list.map((p, i) => `<span class="chip">${esc(p.label)} <small>${esc((p.airports || []).join(" "))}</small><button type="button" aria-label="${esc(p.label)} kaldır" data-rm="${slot}:${i}">×</button></span>`).join("")
     + `<button type="button" class="chip add" data-add="${slot}">${list.length ? "Alternatif şehir ekle" : "Şehir seç"}</button>`;
   const manualRow = (i) => {
@@ -732,7 +878,7 @@ function renderEdit(id) {
   let stopsHtml = "";
   t.route.stops.forEach((s, i) => {
     stopsHtml += `<div class="node"><h4>${t.route.stops.length > 1 ? `${i + 1}. durak` : "Gidilecek şehir"}${t.route.stops.length > 1 ? `<button type="button" class="btn ghost x" data-rmstop="${i}">Durağı kaldır</button>` : ""}</h4>
-      ${modeSeg(i)}
+      ${travel ? modeSeg(i) : ""}
       <div class="chips" style="margin-top:10px">${chips(s.places, `s${i}`)}</div>
       <label class="stay">Konaklama <input type="number" min="1" max="60" value="${s.stay_days}" data-stay="${i}" aria-label="${i + 1}. durak konaklama günü"> gün <span class="hint">(varış ve ayrılış günü dahil)</span></label>
     </div>`;
@@ -741,7 +887,11 @@ function renderEdit(id) {
   view.innerHTML = `<form class="form" id="f" novalidate>
     <div class="field"><label for="name">Seyahat adı</label><input type="text" id="name" value="${esc(t.name)}" placeholder="ör. Budapeşte – Mart" required></div>
 
-    <div class="field"><span class="label">Tarih</span>
+    <div class="field"><span class="label">Bu seyahatte ne planlansın?</span>
+      ${[["travel", "Uçuş / yolculuk planı", "En uygun gün ve biletleri arar."], ["hotels", "Konaklama", "Her şehir için otel önerir."], ["itinerary", "Gezi planı", "Gün gün, saatli gezi planı çıkarır."]].map(([k, l, h]) => `<label class="check"><input type="checkbox" data-module="${k}" ${t[k] === false ? "" : "checked"}><span>${l}<small class="hint">${h}</small></span></label>`).join("")}
+    </div>
+
+    ${!travel ? `<div class="field"><label for="start">Varış günü</label><input type="date" id="start" value="${esc(w.start || "")}"><div class="hint">Dönüş günü, aşağıdaki konaklama sürelerinden hesaplanır. Varış ve dönüş saatini Gezi planı bölümünde girersin.</div></div>` : `<div class="field"><span class="label">Tarih</span>
       <div class="seg" role="group" aria-label="Tarih türü"><button type="button" data-wmode="range" aria-pressed="${w.mode !== "month"}">Tarih aralığı</button><button type="button" data-wmode="month" aria-pressed="${w.mode === "month"}">Bütün ay</button></div>
       ${w.mode === "month"
         ? `<div style="margin-top:10px"><input type="month" id="month" value="${esc(w.month || (w.start || "").slice(0, 7))}" aria-label="Ay"></div><div class="hint">Ayın en uygun günleri aranır.</div>`
@@ -749,16 +899,16 @@ function renderEdit(id) {
     </div>
     <div class="field"><label for="flex">Tarih esnekliği</label>
       <select id="flex">${[0, 1, 2, 3].map((n) => `<option value="${n}" ${Number(t.flex_days) === n ? "selected" : ""}>${n ? `±${n} gün esnet, ayrıca öner` : "Esnetme"}</option>`).join("")}</select>
-    </div>
+    </div>`}
 
     <div class="route-edit">
-      <div class="node"><h4>Kalkış</h4><div class="chips">${chips(t.route.origins, "o")}</div></div>
+      ${travel ? `<div class="node"><h4>Kalkış</h4><div class="chips">${chips(t.route.origins, "o")}</div></div>` : ""}
       ${stopsHtml}
       <div class="node"><button type="button" class="btn ghost" id="addstop" style="padding-left:0">+ Ara durak ekle</button></div>
-      <div class="node end"><h4>Dönüş varışı</h4>${modeSeg(t.route.stops.length)}<div class="chips" style="margin-top:10px">${chips(t.route.destinations, "d")}</div></div>
+      ${travel ? `<div class="node end"><h4>Dönüş varışı</h4>${modeSeg(t.route.stops.length)}<div class="chips" style="margin-top:10px">${chips(t.route.destinations, "d")}</div></div>` : ""}
     </div>
 
-    <label class="check"><input type="checkbox" id="vary" ${Number(t.stay_variation) ? "checked" : ""}> <span>Bir gün kısa ve uzun konaklamayı da öner</span></label>
+    ${!travel ? `<div class="field"><label for="pax">Kişi</label><input type="number" id="pax" min="1" max="9" value="${t.passengers || 1}"></div>` : `<label class="check"><input type="checkbox" id="vary" ${Number(t.stay_variation) ? "checked" : ""}> <span>Bir gün kısa ve uzun konaklamayı da öner</span></label>
 
     <div class="field"><label for="bags">Valiz</label><select id="bags">${Object.entries(BAGS).map(([k, v]) => `<option value="${k}" ${t.bags === k ? "selected" : ""}>${v}</option>`).join("")}</select></div>
     <div class="two">
@@ -766,17 +916,17 @@ function renderEdit(id) {
       <div class="field"><label for="stops">Aktarma</label><select id="stops">${[["", "Fark etmez"], ["0", "Yalnızca direkt"], ["1", "En fazla 1"], ["2", "En fazla 2"]].map(([v, l]) => `<option value="${v}" ${String(t.max_stops ?? "") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
     </div>
     <div class="field"><label for="target">Hedef fiyat (isteğe bağlı)</label><input type="number" id="target" min="0" step="100" value="${t.target_price ?? ""}" placeholder="Bu tutarın altına inince haber ver"></div>
-    <label class="check"><input type="checkbox" id="hotels-on" ${t.hotels === false ? "" : "checked"}><span>Duraklar için otel öner</span></label>
     <div class="field"><label for="freq">Kontrol sıklığı</label><select id="freq">${Object.entries(FREQ).map(([k, v]) => `<option value="${k}" ${(t.frequency || "daily") === k ? "selected" : ""}>${v}</option>`).join("")}</select>
-      <div class="hint">Saatte bir kontrolde bu seyahat her saat yeniden aranır. Google'ın sorguları engelleme ihtimali arttığı için saatlik kontrolü birkaç seyahatle sınırlı tut.</div></div>
+      <div class="hint">Saatte bir kontrolde bu seyahat her saat yeniden aranır. Google'ın sorguları engelleme ihtimali arttığı için saatlik kontrolü birkaç seyahatle sınırlı tut.</div></div>`}
 
     <div class="summary" id="sum" aria-live="polite"></div>
     <div class="actions row"><button class="btn accent" type="submit">${existing ? "Kaydet" : "Kaydet ve taramayı başlat"}</button><a class="btn ghost" href="${existing ? `#/trip/${encodeURIComponent(existing.id)}` : "#/"}" id="cancel">Vazgeç</a></div>
   </form>`;
 
   const sum = () => {
-    const e = estimate(t);
     const el = $("#sum");
+    if (!travel) { el.innerHTML = w.start ? `<b>Toplam ${totalDays(t)} gün</b>, ${esc(windowText(t))}. Uçuş aranmaz.` : "Varış gününü seç."; return; }
+    const e = estimate(t);
     if (!e) { el.textContent = "Tarihleri seç."; return; }
     if (e.error) { el.textContent = e.error; return; }
     const emptySlot = [t.route.origins, ...t.route.stops.map((x) => x.places), t.route.destinations].some((l) => !l.length);
@@ -799,7 +949,11 @@ function renderEdit(id) {
     if (el.id === "stops") t.max_stops = el.value === "" ? null : Number(el.value);
     if (el.id === "target") t.target_price = el.value === "" ? null : Number(el.value);
     if (el.id === "freq") t.frequency = el.value;
-    if (el.id === "hotels-on") t.hotels = el.checked;
+    if (el.dataset.module) {
+      t[el.dataset.module] = el.checked;
+      if (["travel", "hotels", "itinerary"].every((k) => t[k] === false)) { t[el.dataset.module] = true; el.checked = true; toast("En az bir bölüm seçili kalmalı.", true); }
+      else if (el.dataset.module === "travel") { renderEdit(id); return; }
+    }
     if (el.dataset.stay != null) t.route.stops[Number(el.dataset.stay)].stay_days = Math.max(1, Number(el.value) || 1);
     if (el.dataset.manual != null || el.dataset.mcur != null) {
       const i = Number(el.dataset.manual ?? el.dataset.mcur);
@@ -841,10 +995,11 @@ function renderEdit(id) {
     ev.preventDefault();
     const problems = [];
     if (!t.name.trim()) problems.push("seyahat adı");
-    if (!t.route.origins.length) problems.push("kalkış şehri");
-    if (!t.route.destinations.length) problems.push("dönüş varışı");
+    if (travel && !t.route.origins.length) problems.push("kalkış şehri");
+    if (travel && !t.route.destinations.length) problems.push("dönüş varışı");
     t.route.stops.forEach((s, i) => { if (!s.places.length) problems.push(`${i + 1}. durak şehri`); });
-    const e = estimate(t);
+    if (!travel && w.start) w.end = toISO(addDays(parseISO(w.start), totalDays(t) - 1));
+    const e = travel ? estimate(t) : w.start ? {} : null;
     if (!e || e.error) problems.push("geçerli tarih");
     if (problems.length) { toast(`Eksik: ${problems.join(", ")}`, true); return; }
     while (t.route.modes.length < t.route.stops.length + 1) t.route.modes.push("flight");

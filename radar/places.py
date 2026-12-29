@@ -106,7 +106,7 @@ def parse_listings(text: str) -> list[dict]:
         if not name:
             continue
         out.append({"kind": m.group(1).lower(), "name": name, "lat": lat, "lng": lng,
-                    "hours": clean(p.get("hours", ""))[:160], "price": clean(p.get("price", ""))[:120],
+                    "hours": clean(p.get("hours", ""))[:160], "price": price if re.search(r"\d|free", price := clean(p.get("price", ""))[:120], re.I) and "; f" not in price else "",
                     "url": p.get("url", "") if p.get("url", "").startswith("http") else "",
                     "qid": p.get("wikidata", "") if re.fullmatch(r"Q\d+", p.get("wikidata", "")) else "",
                     "about": clean(p.get("content", ""))[:260]})
@@ -333,7 +333,9 @@ class PlaceFinder:
 
     def town(self, title: str, pos: tuple[float, float]) -> list[dict]:
         """Günübirlik gidilen yerdeki görülecek noktalar, yakın olandan başlayan yürüyüş sırasıyla."""
-        text = self.pages([title]).get(title) or next(iter(self.pages([title]).values()), "")
+        text = next(iter(self.pages([title]).values()), "")
+        subs = list(dict.fromkeys(re.findall(rf"\[\[({re.escape(title)}/[^\]|#]+)", text)))[:20]
+        text += "\n".join(self.pages(subs).values()) if subs else ""
         items = [x for x in parse_listings(text) if x["kind"] == "see" and km(pos, (x["lat"], x["lng"])) < 8]
         ents = self.entities([x["qid"] for x in items])
         for x in items:
