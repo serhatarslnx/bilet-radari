@@ -439,4 +439,4 @@ nav.tabs a[aria-current=page] { color: var(--magenta); font-weight: 600; }
 .tix .tl { flex: none; display: flex; flex-direction: column; align-items: flex-end; max-width: 45%; }
 .tix .tl a { padding: 7px 0; }
 .tix .tl a:first-child { font-weight: 600; }
-.tbuy { display: inline-block; text-decoration: none; }
+.tbuy { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }

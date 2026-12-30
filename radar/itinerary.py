@@ -760,7 +760,9 @@ class StayPlanner:
         if d["a"] <= mk(10) and end >= mk(10, 30):
             self._breakfast(row, d["a"])
         back = 25  # akşam otele dönüş payı
-        queue, late = list(wanted), []
+        # Gemini outlet'i yer listesine de koyduysa yalnız outlet olarak işlenir
+        near = lambda p: outlet and (_key(p) == _key(outlet) or ("outlet" in p["name"].lower() and km((p["lat"], p["lng"]), (outlet["lat"], outlet["lng"])) < 1))
+        queue, late = [p for p in wanted if not near(p)], []
         shop_done = outlet is None
         guard = 0
         while guard < 60:
