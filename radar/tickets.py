@@ -19,10 +19,11 @@ from .providers.base import log
 VERSION = 1
 KINDS = ("sight", "trip")
 # norm() uygulanmış metinde aranır (aksansız, küçük harf)
-TICKET = re.compile(r"\b(e ?)?tickets?\b|\bticketing\b|jegy|belepo|vstupenk|vstupne|\bbigliett|\bentradas?\b|\bbilhete|eintritt|\bkarten\b|billet|\bbilet|\bvstopnic|\bulaznic|ingresso|チケット")
+TICKET = re.compile(r"\b(e ?)?tickets?\b|\bticketing\b|\bjegy(ek|ar|arak|vasarlas|penztar|vetel|valtas)?\b|\bbelepo|vstupenk|vstupne|\bbigliett|\bentradas?\b|\bbilhete|eintritt|\bkarten\b|billet|\bbilet|\bvstopnic|\bulaznic|ingresso|チケット")
 BUY = re.compile(r"\bbuy|\bbook|\bonline|\bshop|\bpurchase|vasarl|koupit|zakoupit|\bkup|acquist|compr|kaufen|achet|reserv|satin al")
-NOT = re.compile(r"gift|season|annual|conference|group|school|press|terms|condition|parking|lost|refund|ajandek|aszf|berlet|faq|newsletter|ticker|menu|silvestr|voucher|concert|koncert|vianoc|christmas")
-SOCIAL = re.compile(r"(facebook|instagram|twitter|x|youtube|tiktok|linkedin|tripadvisor|google|apple|pinterest)\.[a-z.]+$")
+NOT = re.compile(r"gift|season|annual|conference|group|school|press|terms|condition|parking|lost|refund|ajandek|aszf|berlet|faq|newsletter|ticker|menu|silvestr|voucher|podmink|feltetel|obchodni|concert|koncert|vianoc|christmas")
+SOCIAL = re.compile(r"(^|\.)((facebook|instagram|twitter|youtube|tiktok|linkedin|tripadvisor|google|apple|pinterest)\.[a-z.]+|x\.com)$")
+GUIDE = re.compile(r"mapa?\.|guide|turist|tourist")  # Wikidata'da bazen resmi site yerine rehber sitesi yazılı
 
 
 class _Links(HTMLParser):
@@ -59,11 +60,15 @@ def _host(u: str) -> str:
     return re.sub(r"^www\.", "", (urlsplit(u).hostname or "").lower())
 
 
+def _dom(u: str) -> str:
+    return ".".join(_host(u).split(".")[-2:])
+
+
 def score(href: str, text: str) -> int:
     """Bağlantının bilet sayfası olma puanı; 0: değil."""
     t, u = norm(text), norm(urlsplit(href).path.replace("/", " ") + " " + _host(href).split(".")[0])
     path = urlsplit(href).path
-    if re.search(r"/(detail|produkt|product|event|events|news|clanek)/", path + "/") or any(len(x) > 60 for x in path.split("/")):
+    if re.search(r"/(detail|produkt|product|event|events|news|clanek)/", path + "/") or re.search(r"/20\d\d/\d", path) or any(len(x) > 60 for x in path.split("/")):
         return 0  # tek bir etkinliğin ya da ürünün sayfası
     if len(t) > 70 or NOT.search(t) or NOT.search(u):
         return 0
@@ -138,7 +143,7 @@ class Tickets:
                 if st == "dead":
                     continue
                 more = best_link(f3, h3) if st == "ok" and hit[1] < 8 else None
-                if more and more[1] >= 6 and more[1] > hit[1] and self._open(more[0])[0] != "dead":
+                if more and _dom(more[0]) in (_dom(final), _dom(hit[0])) and more[1] >= 6 and more[1] > hit[1] and self._open(more[0])[0] != "dead":
                     hit = more
                 return {"site": f2 if en and "/en" not in final and st2 == "ok" else final, "ticket": hit[0]}
         return {"site": site} if site else {}
@@ -162,6 +167,7 @@ def enrich(stay: dict, finder, tickets: Tickets | None = None) -> int:
         except Exception as e:  # noqa: BLE001
             log.info("resmi site araması %s: %s", i["name"], e)
         urls = [u for u in dict.fromkeys(urls) if u.startswith("http")]
+        urls = [u for u in urls if not GUIDE.search(_host(u))]
         if urls:
             jobs.append((i, urls))
     with ThreadPoolExecutor(6) as ex:
