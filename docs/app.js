@@ -25,6 +25,35 @@ function fmtMoney(v, cur = "TRY") {
   try { return new Intl.NumberFormat("tr-TR", { style: "currency", currency: cur, maximumFractionDigits: 0 }).format(v); }
   catch { return `${Math.round(v)} ${cur}`; }
 }
+// Avro ve dolar karşılıkları (data/rates.json: 1 avronun karşılıkları).
+const FX_SIGN = { "€": "EUR", "$": "USD", "£": "GBP", "₺": "TRY", "TL": "TRY", "FT": "HUF", "KČ": "CZK", "KC": "CZK", "ZŁ": "PLN", "ZL": "PLN", "¥": "JPY", "₾": "GEL", "₽": "RUB", "₴": "UAH", "₩": "KRW", "฿": "THB", "LEI": "RON", "ЛВ": "BGN", "KN": "HRK", "₪": "ILS", "₹": "INR", "₫": "VND" };
+const toEur = (v, c) => { const r = c === "EUR" ? 1 : S.rates?.eur?.[c]; return r ? v / r : null; };
+const small = (v, c) => new Intl.NumberFormat("tr-TR", { style: "currency", currency: c, currencyDisplay: "narrowSymbol", minimumFractionDigits: 0, maximumFractionDigits: v < 10 ? 1 : 0 }).format(v);
+function fx(v, c = "TRY") {
+  const e = v == null ? null : toEur(v, c), usd = S.rates?.eur?.USD;
+  if (e == null) return "";
+  return [c !== "EUR" && small(e, "EUR"), c !== "USD" && usd && small(e * usd, "USD")].filter(Boolean).join(" / ");
+}
+const fxTag = (v, c) => { const x = fx(v, c); return x ? `<small class="fx">${x}</small>` : ""; };
+const fxIn = (v, c) => { const x = fx(v, c); return fmtMoney(v, c) + (x ? ` (${x})` : ""); };
+// Metin içindeki tutarlar: "Kubbe 3.200 HUF" → "Kubbe 3.200 HUF (€8 / $9)".
+const FX_CUR = `(?:[A-Z]{3}(?![A-Za-z])|Ft|Kč|zł|TL|lei|kn|лв|[€$£₺¥₾₽₴₩฿₪₹₫])`, FX_NUM = `\\d{1,3}(?:[.\\s\u00a0,]\\d{3})+(?:[.,]\\d{1,2})?|\\d+(?:[.,]\\d{1,2})?`;
+const FX_RE = new RegExp(`(?:(${FX_CUR})\\s?)?(${FX_NUM})(?:\\s?[-–]\\s?(${FX_NUM}))?(?:\\s?(${FX_CUR}))?`, "g");
+function amounts(text) {
+  return [...String(text).matchAll(FX_RE)].map((m) => {
+    const c = [m[4], m[1]].filter(Boolean).map((x) => FX_SIGN[x.toUpperCase()] || x.toUpperCase()).find((x) => x === "EUR" || S.rates?.eur?.[x]);
+    const n = (x) => Number(x.replace(/[.,\s\u00a0](?=\d{3}(\D|$))/g, "").replace(",", "."));
+    return c && { i: m.index, len: m[0].length, c, v: n(m[2]), to: m[3] ? n(m[3]) : null };
+  }).filter(Boolean);
+}
+function fxText(text) {
+  let out = String(text ?? "");
+  amounts(out).reverse().forEach((a) => {
+    const lo = fx(a.v, a.c), hi = a.to != null && fx(a.to, a.c);
+    if (lo) out = `${out.slice(0, a.i + a.len)} (${hi ? lo.split(" / ").map((x, k) => `${x}–${hi.split(" / ")[k]}`).join(" / ") : lo})${out.slice(a.i + a.len)}`;
+  });
+  return out;
+}
 const fmtNum = (v) => new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 0 }).format(v);
 const fmtDur = (m) => (m ? `${Math.floor(m / 60)} sa ${m % 60 ? (m % 60) + " dk" : ""}`.trim() : "");
 function fmtWhen(iso) {
@@ -97,7 +126,7 @@ const gh = {
 };
 
 /* ---------- uygulama durumu ---------- */
-const S = { transit: null, plans: null, planReq: { version: 1, plans: {} }, planReqSha: null, tab: {}, trips: [], tripsSha: null, results: null, hotels: null, hotelTab: {}, settings: {}, settingsSha: null, places: null, run: null, loaded: false, error: null };
+const S = { rates: null, transit: null, plans: null, planReq: { version: 1, plans: {} }, planReqSha: null, tab: {}, trips: [], tripsSha: null, results: null, hotels: null, hotelTab: {}, settings: {}, settingsSha: null, places: null, run: null, loaded: false, error: null };
 
 async function loadAll() {
   S.error = null;
@@ -108,6 +137,7 @@ async function loadAll() {
       S.trips = store.get("radar.demoTrips", null) || t.trips;
       S.results = r;
       S.hotels = h;
+      S.rates = await fetch("demo/rates.json").then((x) => x.json()).catch(() => null);
       S.transit = await fetch("demo/transit.json").then((x) => x.json()).catch(() => null);
       S.plans = await fetch("demo/plans.json").then((x) => x.json()).catch(() => null);
       S.settings = store.get("radar.demoSettings", {});
@@ -127,7 +157,8 @@ async function loadAll() {
 }
 
 async function loadPlans() {
-  const [d, q, a] = await Promise.all([gh.getRaw("data/plans.json").catch(() => null), gh.getJson("config/plans.json").catch(() => null), gh.getRaw("data/transit.json").catch(() => null)]);
+  const [d, q, a, fxr] = await Promise.all([gh.getRaw("data/plans.json").catch(() => null), gh.getJson("config/plans.json").catch(() => null), gh.getRaw("data/transit.json").catch(() => null), gh.getRaw("data/rates.json").catch(() => null)]);
+  S.rates = fxr || S.rates;
   S.transit = a || S.transit;
   S.plans = d;
   if (q) { S.planReq = q.data; S.planReqSha = q.sha; }
@@ -261,7 +292,7 @@ function historyHtml(r, curr) {
   if (!ti) return "";
   let html = `<section class="history"><h3>Fiyat geçmişi</h3>`;
   if (!ti.prev) return html + `<p>İlk kayıt ${fmtDate(ti.pts[0].t)}: ${fmtMoney(ti.pts[0].p, curr)}. Grafik ertesi günün taramasından sonra oluşur.</p></section>`;
-  const lowTxt = ti.low === ti.last ? "Şu anki fiyat, takip başladığından beri en düşüğü." : `Takip başladığından beri en düşük: ${fmtMoney(ti.low.p, curr)} (${fmtDate(ti.low.t)}).`;
+  const lowTxt = ti.low === ti.last ? "Şu anki fiyat, takip başladığından beri en düşüğü." : `Takip başladığından beri en düşük: ${fxIn(ti.low.p, curr)} (${fmtDate(ti.low.t)}).`;
   html += `<p class="hdelta">${deltaHtml(ti, curr)}</p><p>${lowTxt}</p>
     <div class="tchart" id="tchart"></div>
     <p class="hnote">Her gün o günkü son taramadaki en uygun seçeneğin toplamı. Seyahatin şehir, tarih ya da süre ayarını değiştirirsen geçmiş baştan başlar.</p>
@@ -327,7 +358,7 @@ function drawTrend(r = trendData) {
     cross.setAttribute("x1", px); cross.setAttribute("x2", px); cross.setAttribute("visibility", "visible");
     const p = pts[cur_i - 1];
     const d = p ? x.p - p.p : null;
-    tip.innerHTML = `<b>${fmtMoney(x.p, curr)}</b><span>${fmtDate(x.t)} ${fmtDow(x.t)} taraması</span>${x.s ? `<span>En uygun: ${fmtRange(x.s, x.e)}</span>` : ""}${d == null ? "" : `<span>${Math.abs(d) < 1 ? "Önceki güne göre değişmedi" : `Önceki güne göre ${d < 0 ? "▼" : "▲"} ${fmtMoney(Math.abs(d), curr)}`}</span>`}`;
+    tip.innerHTML = `<b>${fmtMoney(x.p, curr)}</b>${fxTag(x.p, curr)}<span>${fmtDate(x.t)} ${fmtDow(x.t)} taraması</span>${x.s ? `<span>En uygun: ${fmtRange(x.s, x.e)}</span>` : ""}${d == null ? "" : `<span>${Math.abs(d) < 1 ? "Önceki güne göre değişmedi" : `Önceki güne göre ${d < 0 ? "▼" : "▲"} ${fmtMoney(Math.abs(d), curr)}`}</span>`}`;
     tip.hidden = false;
     const tw = tip.offsetWidth;
     tip.style.left = `${Math.min(Math.max(px - tw / 2, 0), W - tw)}px`;
@@ -367,7 +398,7 @@ function renderList() {
     const r = resultFor(t.id), h = r?.headline;
     html += `<li><a class="trip ${t.active === false ? "inactive" : ""}" href="#/trip/${encodeURIComponent(t.id)}">
       <h2>${esc(t.name)}</h2>
-      <div class="price">${!hasMod(t, "travel") ? `<small>${Object.keys(MODULES).filter((m) => hasMod(t, m)).map((m) => MODULES[m]).join(" ve ")}</small>` : h ? `<b>${fmtMoney(h.total, cur())}</b><small>${fmtRange(h.start, h.end)}, ${h.total_days} gün</small>` : `<small>${t.active === false ? "Duraklatıldı" : r?.message ? "Sonuç yok" : "Tarama bekleniyor"}</small>`}</div>
+      <div class="price">${!hasMod(t, "travel") ? `<small>${Object.keys(MODULES).filter((m) => hasMod(t, m)).map((m) => MODULES[m]).join(" ve ")}</small>` : h ? `<b>${fmtMoney(h.total, cur())}</b>${fxTag(h.total, cur())}<small>${fmtRange(h.start, h.end)}, ${h.total_days} gün</small>` : `<small>${t.active === false ? "Duraklatıldı" : r?.message ? "Sonuç yok" : "Tarama bekleniyor"}</small>`}</div>
       <div class="route">${esc(routeText(t))}</div>
       <div class="when">${esc(windowText(t))}, ${totalDays(t)} gün${t.frequency === "hourly" ? ", saatlik kontrol" : ""}</div>
       ${listTrend(r)}
@@ -461,7 +492,7 @@ function legHtml(l, curr) {
   const linkText = { none: "Tren seferlerine bak", manual: "Tren seferlerine bak", flixbus: "FlixBus'ta aç", kiwi: "Kiwi.com'da aç", enuygun: "Enuygun'da aç", google: "Google Flights'ta aç", serpapi: "Google Flights'ta aç" }[l.provider]
     || (l.mode === "flight" ? "Bilet sitesinde aç" : "Bilet sitesinde aç");
   const link = l.link ? `<a href="${esc(l.link)}" target="_blank" rel="noopener">${linkText}</a>` : "";
-  const eur = l.mode !== "flight" && l.price_eur != null && curr !== "EUR" ? `<small>≈ ${fmtMoney(l.price_eur, "EUR")}</small>` : "";
+  const eur = unpriced ? "" : fxTag(l.price, curr);
   const tag = l.mode === "bus" ? `<span class="ltag">Otobüs</span>` : l.provider === "manual" ? `<span class="ltag">Elle girildi</span>`
     : l.provider === "kiwi" ? `<span class="ltag">Kiwi fiyatı</span>` : l.provider === "enuygun" ? `<span class="ltag">Enuygun fiyatı</span>` : "";
   return `<li class="${l.mode}${l.provider === "manual" ? " manual" : ""}"><div class="lt">${fmtDate(l.date)} ${fmtDow(l.date)}${esc(times)}</div>
@@ -475,7 +506,7 @@ function checkHtml(l, curr) {
   if (!c) return "";
   if (!c.ok) return `<div class="ld">Enuygun ile canlı karşılaştırma yapılamadı.</div>`;
   const at = new Date(c.at).toLocaleString("tr-TR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-  const p = Object.entries(c.prices).sort((a, b) => a[1] - b[1]).map(([k, v]) => `${SOURCES[k] || k} ${fmtMoney(v, curr)}`);
+  const p = Object.entries(c.prices).sort((a, b) => a[1] - b[1]).map(([k, v]) => `${SOURCES[k] || k} ${fxIn(v, curr)}`);
   if (!c.prices.enuygun) p.push("Enuygun'da uygun uçuş yok");
   return `<div class="ld">O günün en ucuzu: ${esc(p.join(", "))} (${esc(at)})</div>`;
 }
@@ -485,8 +516,8 @@ function refHtml(l, curr) {
   if (!r) return "";
   const at = new Date(r.at).toLocaleString("tr-TR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   const p = [];
-  if (r.same != null) p.push(`bu uçuş ${fmtMoney(r.same, curr)}`);
-  if (r.same == null || r.low < r.same) p.push(`en ucuz ${fmtMoney(r.low, curr)}${r.carrier ? ` ${r.carrier}` : ""}`);
+  if (r.same != null) p.push(`bu uçuş ${fxIn(r.same, curr)}`);
+  if (r.same == null || r.low < r.same) p.push(`en ucuz ${fxIn(r.low, curr)}${r.carrier ? ` ${r.carrier}` : ""}`);
   return `<div class="ld">Google Flights: ${esc(p.join(", "))}. Valiz ücreti hariç olabilir, toplama katılmaz (${esc(at)})</div>`;
 }
 
@@ -518,9 +549,9 @@ function renderDetail(id) {
   let html = `<section class="detail-head"><h2>${esc(t.name)}</h2>
     <p>${esc(routeText(t))}</p>
     ${!travel ? `<p>${esc(windowText(t))}, ${td} gün</p>` : `<p>${esc(windowText(t))}${t.flex_days ? `, ±${t.flex_days} gün esneklik` : ""}, ${td} gün${alt}</p>
-    <p>${BAGS[t.bags || "checked"]}, ${t.passengers || 1} yolcu${t.target_price ? `, hedef ${fmtMoney(t.target_price, curr)}` : ""}</p>
+    <p>${BAGS[t.bags || "checked"]}, ${t.passengers || 1} yolcu${t.target_price ? `, hedef ${fxIn(t.target_price, curr)}` : ""}</p>
     <p>${t.frequency === "hourly" ? "Saatte bir kontrol ediliyor" : `Günde bir kontrol ediliyor (${String(S.settings.daily_hour ?? 6).padStart(2, "0")}:00 sonrası)`}</p>`}`;
-  if (h) html += `<div class="headline"><b>${fmtMoney(h.total, curr)}</b><span>${fmtRange(h.start, h.end)}, ${fmtDow(h.start)}–${fmtDow(h.end)}, ${h.total_days} gün</span></div>`;
+  if (h) html += `<div class="headline"><b>${fmtMoney(h.total, curr)}</b>${fxTag(h.total, curr)}<span>${fmtRange(h.start, h.end)}, ${fmtDow(h.start)}–${fmtDow(h.end)}, ${h.total_days} gün</span></div>`;
   html += `<div class="row" style="margin-top:12px">
       <button class="btn primary" id="scan">Şimdi tara</button>
       <a class="btn" href="#/edit/${encodeURIComponent(t.id)}">Düzenle</a>
@@ -547,7 +578,7 @@ function renderDetail(id) {
       const places = hasAlt ? `, ${o.places.join(" → ")}` : "";
       html += `<details class="opt" ${gi === 0 && oi === 0 ? "open" : ""}><summary>
           <span class="dates">${fmtRange(o.start, o.end)}</span>
-          <span class="total">${fmtMoney(o.total, curr)}</span>
+          <span class="total">${fmtMoney(o.total, curr)}${fxTag(o.total, curr)}</span>
           <span class="sub">${fmtDow(o.start)}–${fmtDow(o.end)}${multi}${esc(places)}${o.bags_included ? "" : ", valiz kısmen hariç"}${o.missing_prices ? ", tren fiyatı hariç" : ""}</span>
         </summary><ul class="legs">${o.legs.map((l) => legHtml(l, curr)).join("")}</ul></details>`;
     });
@@ -650,7 +681,7 @@ const gmPlace = (name, area, x) => `https://www.google.com/maps/search/?api=1&qu
 const outLink = (href, text) => `<a href="${esc(href)}" target="_blank" rel="noopener">${text}</a>`;
 
 function venuesHtml(m, city) {
-  return `<ul class="venues">${m.venues.map((v) => `<li><b>${outLink(gmPlace(v.name, v.area && v.area !== city ? `${v.area}, ${city}` : city, v), esc(v.name))}</b>${v.price ? ` <span class="vp">≈ ${esc(v.price)}</span>` : ""}
+  return `<ul class="venues">${m.venues.map((v) => `<li><b>${outLink(gmPlace(v.name, v.area && v.area !== city ? `${v.area}, ${city}` : city, v), esc(v.name))}</b>${v.price ? ` <span class="vp">≈ ${esc(fxText(v.price))}</span>` : ""}
     <div>${[v.order, v.why].filter(Boolean).map(esc).join(". ")}</div>
     <div class="ld">${[v.area && esc(v.area), v.walk && `${v.walk} dk yürüme`, v.osm_hours && `Açık: ${esc(trHours(v.osm_hours))}`, !v.ok && "Konumu doğrulanamadı, gitmeden Google'da bak"].filter(Boolean).join(". ")}</div></li>`).join("")}</ul>`;
 }
@@ -680,15 +711,17 @@ function toursHtml(d) {
 function ticketsHtml(d, city) {
   const x = d.items.filter((i) => STOP_KINDS.includes(i.kind) && (i.eur || !/dahil/.test(i.cost || "")) && (i.eur > 0 || /\d/.test(i.cost || "")));
   if (!x.length) return "";
-  return `<div class="tix"><h4>Biletler</h4><ul>${x.map((i) => { const l = siteLinks(i); return `<li><div><b>${esc(i.name)}</b><div class="ld">≈ ${esc(i.cost || fmtMoney(i.eur, "EUR"))}</div></div><div class="tl">${l.length ? l.join("") : `<span class="ld">Resmi site bulunamadı</span>${outLink(`https://www.google.com/search?q=${encodeURIComponent(`${i.orig || i.name} ${city} official tickets`)}`, "Google'da ara")}`}${i.gyg ? outLink(gyg(i.gyg, d.date), "GetYourGuide") : ""}</div></li>`; }).join("")}</ul></div>`;
+  return `<div class="tix"><h4>Biletler</h4><ul>${x.map((i) => { const l = siteLinks(i); return `<li><div><b>${esc(i.name)}</b><div class="ld">≈ ${esc(fxText(i.cost || fmtMoney(i.eur, "EUR")))}</div></div><div class="tl">${l.length ? l.join("") : `<span class="ld">Resmi site bulunamadı</span>${outLink(`https://www.google.com/search?q=${encodeURIComponent(`${i.orig || i.name} ${city} official tickets`)}`, "Google'da ara")}`}${i.gyg ? outLink(gyg(i.gyg, d.date), "GetYourGuide") : ""}</div></li>`; }).join("")}</ul></div>`;
 }
 
 // Günün giriş ücretleri: avro toplamı ve lira karşılığı.
 function dayCost(d) {
   const x = d.items.filter((i) => STOP_KINDS.includes(i.kind));
   if (!x.some((i) => i.eur != null)) return "";
-  const sum = x.reduce((a, i) => a + (i.eur || 0), 0), miss = x.filter((i) => i.eur == null).length, rate = S.results?.eur_rate;
-  return `<p class="dcost">${sum ? `Giriş ücretleri toplamı yaklaşık <b>${fmtMoney(Math.round(sum), "EUR")}</b>${rate ? ` (≈ ${fmtMoney(sum * rate, cur())})` : ""}` : "Bugünkü yerler ücretsiz"}${miss ? `; ${miss} yerin ücreti bilinmiyor` : ""}.</p>`;
+  // Avro tutarı, metindeki tek yerel fiyattan güncel kurla hesaplanır; yoksa planın tahmini kullanılır.
+  const val = (i) => { const a = amounts(i.cost || ""); return i.eur > 0 && a.length === 1 && a[0].to == null ? toEur(a[0].v, a[0].c) : i.eur || 0; };
+  const sum = x.reduce((a, i) => a + val(i), 0), miss = x.filter((i) => i.eur == null).length, rate = S.results?.eur_rate;
+  return `<p class="dcost">${sum ? `Giriş ücretleri toplamı yaklaşık <b>${fmtMoney(Math.round(sum), "EUR")}</b>${fx(sum, "EUR") ? ` / ${fx(sum, "EUR")}` : ""}${rate ? ` / ${fmtMoney(sum * rate, cur())}` : ""}` : "Bugünkü yerler ücretsiz"}${miss ? `; ${miss} yerin ücreti bilinmiyor` : ""}.</p>`;
 }
 
 // Günün duraklarını Google Haritalar'da rota olarak açar. Bağlantı en çok 9 ara durak alır.
@@ -708,7 +741,7 @@ function planItem(i) {
   const links = [map && `<a href="${esc(map)}" target="_blank" rel="noopener">Harita</a>`, ...siteLinks(i)].filter(Boolean).join(" ");
   return `<li class="${i.kind}"><span class="pt">${esc(i.a)}<small>${esc(i.b)}</small></span><div>
     <b>${esc(i.name)}</b>${i.kind === "outlet" || i.kind === "trip" ? ` <span class="ltag">${KIND[i.kind]}</span>` : ""}${i.orig ? `<div class="ld">${esc(i.orig)}</div>` : ""}
-    ${i.why ? `<div>${esc(i.why)}</div>` : i.text ? `<div>${esc(i.text)}</div>` : ""}${hours}${i.cost ? `<div class="ld">Ücret: yaklaşık ${esc(i.cost)}</div>` : i.price ? `<div class="ld">Ücret notu: ${esc(i.price)}</div>` : ""}${i.venues ? `<div class="ld">${i.venues.map((v) => esc(v.name)).join(", ")}</div>` : ""}${links ? `<div class="pl">${links}</div>` : ""}</div></li>`;
+    ${i.why ? `<div>${esc(i.why)}</div>` : i.text ? `<div>${esc(i.text)}</div>` : ""}${hours}${i.cost ? `<div class="ld">Ücret: yaklaşık ${esc(fxText(i.cost))}</div>` : i.price ? `<div class="ld">Ücret notu: ${esc(fxText(i.price))}</div>` : ""}${i.venues ? `<div class="ld">${i.venues.map((v) => esc(v.name)).join(", ")}</div>` : ""}${links ? `<div class="pl">${links}</div>` : ""}</div></li>`;
 }
 
 function planHtml(t, r) {
@@ -743,7 +776,7 @@ function planHtml(t, r) {
         <details class="pday" ${S.planText ? "open" : ""}><summary><b>Yazılı plan</b></summary><ol>${d.items.map(planItem).join("")}</ol></details>`;
     }
     html += mustsHtml(s.musts, s.label);
-    if (s.wikivoyage) html += `<p class="hmeta">Yer bilgileri: <a href="https://en.wikivoyage.org/wiki/${encodeURIComponent(s.wikivoyage)}" target="_blank" rel="noopener">Wikivoyage</a> (CC BY-SA), Wikidata, © OpenStreetMap katkıcıları. Ulaşım: Transitous.</p>`;
+    if (s.wikivoyage) html += `<p class="hmeta">Yer bilgileri: <a href="https://en.wikivoyage.org/wiki/${encodeURIComponent(s.wikivoyage)}" target="_blank" rel="noopener">Wikivoyage</a> (CC BY-SA), Wikidata, © OpenStreetMap katkıcıları. Ulaşım: Transitous.${S.rates ? ` Kurlar (${fmtDate(S.rates.date)}): Avrupa Merkez Bankası, ${outLink("https://www.exchangerate-api.com", "Exchange Rate API")}.` : ""}</p>`;
   }
   return html + `</section>`;
 }
@@ -801,7 +834,7 @@ const HHMM = (a, b) => { const m = (x) => Number(x.slice(0, 2)) * 60 + Number(x.
 function stepHtml(steps, k, d, city) {
   const nav = (k >= 0) ? `<div class="pnav"><button type="button" class="btn" data-pstep="${k - 1}">${k === 0 ? "Tüm gün" : "Önceki"}</button><span>${k + 1} / ${steps.length}</span><button type="button" class="btn" data-pstep="${k + 1 < steps.length ? k + 1 : -1}">${k + 1 < steps.length ? "Sonraki" : "Tüm gün"}</button></div>` : "";
   if (k < 0) {
-    return `<ol class="pover">${steps.map((s, i) => `<li><button type="button" data-pstep="${i}"><i class="pin k-${s.kind}">${s.mark}</i><span><b>${esc(s.name)}</b><small>${esc(s.a)}${s.b ? `–${esc(s.b)}` : ""}${s.item?.cost ? `, ${esc(s.item.cost)}` : ""}</small></span>
+    return `<ol class="pover">${steps.map((s, i) => `<li><button type="button" data-pstep="${i}"><i class="pin k-${s.kind}">${s.mark}</i><span><b>${esc(s.name)}</b><small>${esc(s.a)}${s.b ? `–${esc(s.b)}` : ""}${s.item?.cost ? `, ${esc(fxText(s.item.cost))}` : ""}</small></span>
       <span class="pmini">${stepLegs(s).filter((l, _, a) => l.m !== "yürüyüş" || a.length === 1).map((l) => l.m === "yürüyüş" ? `${s.move ? HHMM(s.move.a, s.move.b) : 2} dk yürü` : badge(l)).join(" ")}</span></button></li>`).join("")}</ol>${ticketsHtml(d, city)}${toursHtml(d)}${d.tours?.length || d.items.some((i) => i.gyg) ? GYG_NOTE : ""}${mealsOf(d).length ? `<div class="meals"><h4>Nerede yenir</h4>${mealsOf(d).map((m) => `<h5>${esc(m.name)}, ${esc(m.a)}</h5>${venuesHtml(m, city)}`).join("")}</div>` : ""}`;
   }
   const s = steps[k], x = s.item || {}, m = s.move;
@@ -811,7 +844,7 @@ function stepHtml(steps, k, d, city) {
     <h4><i class="pin k-${s.kind}">${s.mark}</i> ${esc(s.name)}</h4>
     <p class="ld">${m ? `${esc(m.a)} çıkış, ${esc(m.b)} varış, ${HHMM(m.a, m.b)} dk` : "Hemen yanında"}${m && /tahmini/.test(m.text || "") ? " (tahmini)" : ""}</p>
     <ol class="plegs">${legs}</ol>
-    ${s.b ? `<p><b>${esc(s.a)}–${esc(s.b)}</b> burada, ${HHMM(s.a, s.b)} dk.${x.cost ? ` Ücret: yaklaşık <b>${esc(x.cost)}</b>.` : ""}</p>` : ""}
+    ${s.b ? `<p><b>${esc(s.a)}–${esc(s.b)}</b> burada, ${HHMM(s.a, s.b)} dk.${x.cost ? ` Ücret: yaklaşık <b>${esc(fxText(x.cost))}</b>.` : ""}</p>` : ""}
     ${x.why ? `<p>${esc(x.why)}</p>` : ""}${x.see ? `<p><b>Ne göreceğiz:</b> ${esc(x.see)}</p>` : ""}${x.text ? `<p><b>İpucu:</b> ${esc(x.text)}</p>` : ""}${x.booking ? `<p><b>Bilet:</b> ${esc(x.booking)}</p>` : ""}${isWeb(x.ticket) ? `<p><a class="btn primary tbuy" href="${esc(x.ticket)}" target="_blank" rel="noopener">Resmi bilet sayfası</a></p>` : ""}${x.gyg ? `<p>${outLink(gyg(x.gyg, d.date), "GetYourGuide'da tur ve bilet ara")}</p>` : ""}
     ${s.name === "Havalimanı" ? `<p>Terminalini biletinden kontrol et.</p>` : ""}
     ${x.hours ? `<p class="ld">Açık: ${esc(trHours(x.hours))}</p>` : ""}
@@ -942,7 +975,7 @@ function hlTitle(s) {
 
 function hotelHtml(h, nights, rate, key, lines = [], no = 0) {
   const on = key && pickName(key) === h.name;
-  const eur = (v) => fmtMoney(v, "EUR");
+  const eur = (v) => fmtMoney(v, "EUR") + (fx(v, "EUR") ? ` / ${fx(v, "EUR")}` : "");
   const prices = [];
   if (h.price_room_only) prices.push(`<span><b>${eur(h.price_room_only)}</b> kahvaltısız</span>`);
   if (h.price_breakfast) prices.push(`<span><b>${eur(h.price_breakfast)}</b> kahvaltı dahil</span>`);
@@ -1064,7 +1097,7 @@ async function drawHotelMap(t, r) {
   function show(i) {
     chosen = i;
     const h = hotels[i], on = pickName(s.key) === h.name;
-    panel.innerHTML = `<h4>${esc(h.name)}</h4><p>${h.score ?? "–"}/100, gecelik <b>${fmtMoney(h.price, "EUR")}</b>${h.station ? `, ${esc(h.station.name)} ${h.station.walk} dk yürüme` : ""}</p>
+    panel.innerHTML = `<h4>${esc(h.name)}</h4><p>${h.score ?? "–"}/100, gecelik <b>${fmtMoney(h.price, "EUR")}${fx(h.price, "EUR") ? ` / ${fx(h.price, "EUR")}` : ""}</b>${h.station ? `, ${esc(h.station.name)} ${h.station.walk} dk yürüme` : ""}</p>
       ${lines.length ? `<ul class="hlines">${lineStops(h, lines).slice(0, 4).map((x) => `<li>${lineBadges(x.line)} ${esc(x.stop)}, ${x.walk > 25 ? "yürümeye uzak" : `${x.walk} dk yürüme`}</li>`).join("")}</ul>` : ""}
       <div class="hbtn">${hasMod(t, "itinerary") ? `<button type="button" class="btn ${on ? "primary" : ""}" data-mpick aria-pressed="${on}">${on ? "Seçildi" : "Bu oteli seç"}</button>` : ""}<button type="button" class="btn" data-mgo>Listede göster</button></div>`;
     const b = $("[data-mpick]", panel);

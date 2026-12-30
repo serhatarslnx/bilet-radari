@@ -15,7 +15,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import hotels as hotel_mod
-from . import airport_lines, itinerary, scrappa, tickets, tours
+from . import airport_lines, itinerary, rates, scrappa, tickets, tours
 from .places import PlaceFinder
 from .config import ROOT, load_json, load_settings, load_trips
 from .models import Trip
@@ -191,6 +191,7 @@ def run(root: Path = ROOT, only: str | None = None, mock: bool = False, notify: 
         (root / "data" / "transit.json").write_text(json.dumps(air_store, ensure_ascii=False, separators=(",", ":")), "utf-8")
 
     if not mock:
+        rates.stage(root, now)
         plan_stage(root, trips, now, settings)
 
     if (scheduled or changed_only or only) and scanned == 0 and not hotel_updates and not air_updates:
