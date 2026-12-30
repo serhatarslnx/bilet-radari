@@ -5,6 +5,8 @@ puanı yazılmaz: bunları veren ortaklık anahtarı yok ve site taranmıyor.
 """
 from __future__ import annotations
 
+import re
+
 from .extras import S, _arr, _obj
 from .providers.base import log
 from .tickets import paid
@@ -38,7 +40,7 @@ def prompt(stay: dict) -> tuple[str, dict, dict]:
           "- tickets: bilet kuyruğu uzun olan, bileti tükenen ya da rehberli girişi yaygın olan ücretli yerler. Küçük, sakin ya da ücretsiz yerleri yazma.",
           "- do: GetYourGuide'da satılan bir deneyimse kimliği ve araması; bedava ya da kendi başına yapılanları yazma.",
           "- query: şehir ya da kasaba adını da içeren 2–5 kelimelik İngilizce arama (\"Budapest Danube Bend day trip\" gibi).",
-          "- Fiyat, puan ya da firma adı yazma."]
+          "- Fiyat, puan ya da firma adı yazma. title ve why içinde p/m kimliklerini değil yerlerin adını kullan."]
     return "\n".join(L), places, does
 
 
@@ -49,11 +51,13 @@ def suggest(stay: dict, ai) -> int:
     days = {d["date"]: d for d in stay["days"]}
     for d in stay["days"]:
         d.pop("tours", None)
+    names = {**places, **does}
+    clean = lambda t: re.sub(r"\b[pm]\d+\b", lambda m: names.get(m.group(0), {}).get("name", ""), (t or "")).strip()
     total = 0
     for x in r.get("tours") or []:
         d = days.get(x.get("date"))
         if d and q(x) and x.get("title") and total < 5 and len(d.get("tours") or []) < 2:
-            d.setdefault("tours", []).append({"title": x["title"].strip(), "why": (x.get("why") or "").strip(), "gyg": q(x)})
+            d.setdefault("tours", []).append({"title": clean(x["title"]), "why": clean(x.get("why")), "gyg": q(x)})
             total += 1
     for src, known in ((r.get("tickets"), {k: v for k, v in places.items() if paid(v)}), (r.get("do"), does)):
         for x in src or []:
