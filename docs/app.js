@@ -663,6 +663,19 @@ function mustsHtml(m, city) {
   return `<details class="musts" open><summary><b>${esc(city)}: bunlar olmadan dönme</b></summary>${list("Mutlaka yap", m.do, "why")}${list("Yemeden dönme", m.eat, "what")}${list("İçmeden dönme", m.drink, "what")}</details>`;
 }
 
+const isWeb = (u) => /^https?:\/\//.test(u || "");
+// Resmi site ve bilet bağlantıları. Wikivoyage adresi resmi site değil, rehberdir.
+function siteLinks(i) {
+  const site = [i.site, i.url].find(isWeb), guide = site && /wikivoyage\.org/.test(site);
+  return [isWeb(i.ticket) && outLink(i.ticket, "Bilet sayfası"), site && outLink(site, guide ? "Rehber" : "Resmi site")].filter(Boolean);
+}
+// Günün ücretli yerleri, bilet bağlantılarıyla.
+function ticketsHtml(d, city) {
+  const x = d.items.filter((i) => STOP_KINDS.includes(i.kind) && (i.eur || !/dahil/.test(i.cost || "")) && (i.eur > 0 || /\d/.test(i.cost || "")));
+  if (!x.length) return "";
+  return `<div class="tix"><h4>Biletler</h4><ul>${x.map((i) => { const l = siteLinks(i); return `<li><div><b>${esc(i.name)}</b><div class="ld">≈ ${esc(i.cost || fmtMoney(i.eur, "EUR"))}</div></div><div class="tl">${l.length ? l.join("") : `<span class="ld">Resmi site bulunamadı</span>${outLink(`https://www.google.com/search?q=${encodeURIComponent(`${i.orig || i.name} ${city} official tickets`)}`, "Google'da ara")}`}</div></li>`; }).join("")}</ul></div>`;
+}
+
 // Günün giriş ücretleri: avro toplamı ve lira karşılığı.
 function dayCost(d) {
   const x = d.items.filter((i) => STOP_KINDS.includes(i.kind));
@@ -685,7 +698,7 @@ function planItem(i) {
   const map = i.lat ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${i.orig || i.name}`)}%20${i.lat},${i.lng}` : "";
   if (i.kind === "move") return `<li class="mv"><span class="pt">${esc(i.a)}</span><div>${i.name ? `<b>${esc(i.name)}</b> ` : ""}${i.link ? `<a href="${esc(i.link)}" target="_blank" rel="noopener">${esc(i.text)}</a>` : esc(i.text || "")}</div></li>`;
   const hours = i.hours ? `<div class="ld">Açık: ${esc(trHours(i.hours))}${i.unsure && /\d/.test(i.hours) ? " (o gün açık mı, kontrol et)" : ""}</div>` : "";
-  const links = [map && `<a href="${esc(map)}" target="_blank" rel="noopener">Harita</a>`, i.url && /^https?:/.test(i.url) && `<a href="${esc(i.url)}" target="_blank" rel="noopener">${i.kind === "trip" ? "Rehber" : "Resmi site"}</a>`].filter(Boolean).join(" ");
+  const links = [map && `<a href="${esc(map)}" target="_blank" rel="noopener">Harita</a>`, ...siteLinks(i)].filter(Boolean).join(" ");
   return `<li class="${i.kind}"><span class="pt">${esc(i.a)}<small>${esc(i.b)}</small></span><div>
     <b>${esc(i.name)}</b>${i.kind === "outlet" || i.kind === "trip" ? ` <span class="ltag">${KIND[i.kind]}</span>` : ""}${i.orig ? `<div class="ld">${esc(i.orig)}</div>` : ""}
     ${i.why ? `<div>${esc(i.why)}</div>` : i.text ? `<div>${esc(i.text)}</div>` : ""}${hours}${i.cost ? `<div class="ld">Ücret: yaklaşık ${esc(i.cost)}</div>` : i.price ? `<div class="ld">Ücret notu: ${esc(i.price)}</div>` : ""}${i.venues ? `<div class="ld">${i.venues.map((v) => esc(v.name)).join(", ")}</div>` : ""}${links ? `<div class="pl">${links}</div>` : ""}</div></li>`;
@@ -782,7 +795,7 @@ function stepHtml(steps, k, d, city) {
   const nav = (k >= 0) ? `<div class="pnav"><button type="button" class="btn" data-pstep="${k - 1}">${k === 0 ? "Tüm gün" : "Önceki"}</button><span>${k + 1} / ${steps.length}</span><button type="button" class="btn" data-pstep="${k + 1 < steps.length ? k + 1 : -1}">${k + 1 < steps.length ? "Sonraki" : "Tüm gün"}</button></div>` : "";
   if (k < 0) {
     return `<ol class="pover">${steps.map((s, i) => `<li><button type="button" data-pstep="${i}"><i class="pin k-${s.kind}">${s.mark}</i><span><b>${esc(s.name)}</b><small>${esc(s.a)}${s.b ? `–${esc(s.b)}` : ""}${s.item?.cost ? `, ${esc(s.item.cost)}` : ""}</small></span>
-      <span class="pmini">${stepLegs(s).filter((l, _, a) => l.m !== "yürüyüş" || a.length === 1).map((l) => l.m === "yürüyüş" ? `${s.move ? HHMM(s.move.a, s.move.b) : 2} dk yürü` : badge(l)).join(" ")}</span></button></li>`).join("")}</ol>${mealsOf(d).length ? `<div class="meals"><h4>Nerede yenir</h4>${mealsOf(d).map((m) => `<h5>${esc(m.name)}, ${esc(m.a)}</h5>${venuesHtml(m, city)}`).join("")}</div>` : ""}`;
+      <span class="pmini">${stepLegs(s).filter((l, _, a) => l.m !== "yürüyüş" || a.length === 1).map((l) => l.m === "yürüyüş" ? `${s.move ? HHMM(s.move.a, s.move.b) : 2} dk yürü` : badge(l)).join(" ")}</span></button></li>`).join("")}</ol>${ticketsHtml(d, city)}${mealsOf(d).length ? `<div class="meals"><h4>Nerede yenir</h4>${mealsOf(d).map((m) => `<h5>${esc(m.name)}, ${esc(m.a)}</h5>${venuesHtml(m, city)}`).join("")}</div>` : ""}`;
   }
   const s = steps[k], x = s.item || {}, m = s.move;
   const legs = stepLegs(s).map((l) => l.m === "yürüyüş" ? `<li class="w"><b>Yürü</b>${l.min ? ` ${l.min} dk` : ""}</li>`
@@ -792,11 +805,11 @@ function stepHtml(steps, k, d, city) {
     <p class="ld">${m ? `${esc(m.a)} çıkış, ${esc(m.b)} varış, ${HHMM(m.a, m.b)} dk` : "Hemen yanında"}${m && /tahmini/.test(m.text || "") ? " (tahmini)" : ""}</p>
     <ol class="plegs">${legs}</ol>
     ${s.b ? `<p><b>${esc(s.a)}–${esc(s.b)}</b> burada, ${HHMM(s.a, s.b)} dk.${x.cost ? ` Ücret: yaklaşık <b>${esc(x.cost)}</b>.` : ""}</p>` : ""}
-    ${x.why ? `<p>${esc(x.why)}</p>` : ""}${x.see ? `<p><b>Ne göreceğiz:</b> ${esc(x.see)}</p>` : ""}${x.text ? `<p><b>İpucu:</b> ${esc(x.text)}</p>` : ""}${x.booking ? `<p><b>Bilet:</b> ${esc(x.booking)}</p>` : ""}
+    ${x.why ? `<p>${esc(x.why)}</p>` : ""}${x.see ? `<p><b>Ne göreceğiz:</b> ${esc(x.see)}</p>` : ""}${x.text ? `<p><b>İpucu:</b> ${esc(x.text)}</p>` : ""}${x.booking ? `<p><b>Bilet:</b> ${esc(x.booking)}</p>` : ""}${isWeb(x.ticket) ? `<p><a class="btn primary tbuy" href="${esc(x.ticket)}" target="_blank" rel="noopener">Resmi bilet sayfası</a></p>` : ""}
     ${s.name === "Havalimanı" ? `<p>Terminalini biletinden kontrol et.</p>` : ""}
     ${x.hours ? `<p class="ld">Açık: ${esc(trHours(x.hours))}</p>` : ""}
     ${[...(s.before || []), ...(s.after || [])].map((y) => `<p><b>${esc(y.a)}</b> ${esc(y.name)}${y.text ? `: ${esc(y.text)}` : ""}</p>${y.venues ? venuesHtml(y, city) : ""}`).join("")}
-    <div class="pl">${m?.link ? `<a href="${esc(m.link)}" target="_blank" rel="noopener">Google Haritalar'da yol tarifi</a>` : ""}${s.item ? outLink(gmPlace(x.orig || x.name, city, x), "Fotoğraf ve yorumlar") : ""}${x.url && /^https?:/.test(x.url) ? `<a href="${esc(x.url)}" target="_blank" rel="noopener">${s.kind === "trip" ? "Rehber" : "Resmi site"}</a>` : ""}</div>`;
+    <div class="pl">${m?.link ? `<a href="${esc(m.link)}" target="_blank" rel="noopener">Google Haritalar'da yol tarifi</a>` : ""}${s.item ? outLink(gmPlace(x.orig || x.name, city, x), "Fotoğraf ve yorumlar") : ""}${siteLinks({ ...x, ticket: null }).join("")}</div>`;
 }
 const badge = (l) => `<span class="lbadge" style="background:${lineColor(l)};color:${l.c && !pale(l.c) && l.tc ? l.tc : "#fff"}">${esc([l.line, l.m].filter(Boolean).join(" "))}</span>`;
 

@@ -86,6 +86,8 @@ def best_link(page: str, html: str) -> tuple[str, int] | None:
             if not u.startswith(("http://", "https://")) or SOCIAL.search(_host(u)) or re.search(r"\.(pdf|jpe?g|png|docx?)$", u, re.I):
                 continue
             s = score(u, text)
+            if s and _dom(u) != _dom(page) and not re.search(r"ticket|jegy|vstup|bigliet|entrad|eintritt|bilet|billet", u, re.I):
+                s = 0  # başka siteye giden, adresinden bilet olduğu anlaşılmayan bağlantı (hediyelik mağaza gibi)
         except ValueError:
             continue
         if s and u.rstrip("/") != page.rstrip("/") and (top is None or s > top[1]):
@@ -125,7 +127,7 @@ class Tickets:
         site = None
         for u in dict.fromkeys(tries):
             state, final, html = self._open(u)
-            if state == "dead":
+            if state == "dead" or GUIDE.search(_host(final)):
                 continue
             if _host(final).split(".")[-2:] != _host(u).split(".")[-2:] and state == "ok" and len(html) < 3000:
                 continue  # süresi dolmuş alan adı yönlendirmesi olabilir

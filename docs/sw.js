@@ -1,5 +1,5 @@
 /* Uygulama kabuğunu çevrimdışı açılabilsin diye önbelleğe alır. GitHub API isteklerine dokunmaz. */
-const CACHE = "radar-v17";
+const CACHE = "radar-v18";
 const SHELL = ["./", "index.html", "style.css", "app.js", "locations.json", "manifest.webmanifest", "icon.svg", "icon-192.png",
   "vendor/leaflet/leaflet.js", "vendor/leaflet/leaflet.css"];
 self.addEventListener("install", (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())));

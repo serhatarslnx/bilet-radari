@@ -429,3 +429,14 @@ nav.tabs a[aria-current=page] { color: var(--magenta); font-weight: 600; }
 .venues .vp { color: var(--ink-2); font: 600 14px/1.3 var(--font-num); white-space: nowrap; }
 .venues .ld, .musts .ld { font-size: 14px; color: var(--ink-2); }
 .musts summary { cursor: pointer; padding: 6px 0; }
+
+/* biletler */
+.tix h4 { margin: 18px 0 2px; font-size: 18px; }
+.tix ul { list-style: none; margin: 0; padding: 0; }
+.tix li { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 8px 0; }
+.tix li + li { border-top: 1px solid var(--grid); }
+.tix .ld { font-size: 14px; color: var(--ink-2); }
+.tix .tl { flex: none; display: flex; flex-direction: column; align-items: flex-end; max-width: 45%; }
+.tix .tl a { padding: 7px 0; }
+.tix .tl a:first-child { font-weight: 600; }
+.tbuy { display: inline-block; text-decoration: none; }
