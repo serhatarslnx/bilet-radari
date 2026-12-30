@@ -15,7 +15,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import hotels as hotel_mod
-from . import airport_lines, itinerary, scrappa
+from . import airport_lines, itinerary, scrappa, tickets
+from .places import PlaceFinder
 from .config import ROOT, load_json, load_settings, load_trips
 from .models import Trip
 from .notify import build_message, decide, send_all
@@ -258,6 +259,10 @@ def plan_stage(root: Path, trips: list[Trip], now: datetime, settings: dict) -> 
     except Exception as e:  # noqa: BLE001 – gezi planı hatası fiyat taramasını etkilemesin
         log.warning("gezi planı: %s: %s", type(e).__name__, e)
         return 0
+    try:
+        tickets.stage(store, PlaceFinder())
+    except Exception as e:  # noqa: BLE001 – bağlantılar ek bilgi
+        log.warning("bilet bağlantıları: %s: %s", type(e).__name__, e)
     if json.dumps(store, sort_keys=True) != before:
         path.parent.mkdir(exist_ok=True)
         path.write_text(json.dumps(store, ensure_ascii=False, separators=(",", ":")), "utf-8")

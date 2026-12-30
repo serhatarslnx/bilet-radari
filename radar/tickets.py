@@ -1,6 +1,6 @@
 """Ücretli yerlerin resmi sitesi ve bilet sayfası.
 
-Resmi adres Wikidata'dan (P856), yoksa OpenStreetMap/Wikivoyage kaydından gelir. Site açılıp içindeki bilet
+Resmi adres yerin OpenStreetMap/Wikivoyage kaydından ve Wikidata'dan (P856) gelir. Site açılıp içindeki bilet
 bağlantısı aranır. Adresler yapay zekaya yazdırılmaz; siteye robot erişimi kapalıysa yalnızca resmi site gösterilir.
 """
 from __future__ import annotations
@@ -21,7 +21,7 @@ KINDS = ("sight", "trip")
 # norm() uygulanmış metinde aranır (aksansız, küçük harf)
 TICKET = re.compile(r"\b(e ?)?tickets?\b|\bticketing\b|jegy|belepo|vstupenk|vstupne|\bbigliett|\bentradas?\b|\bbilhete|eintritt|\bkarten\b|billet|\bbilet|\bvstopnic|\bulaznic|ingresso|チケット")
 BUY = re.compile(r"\bbuy|\bbook|\bonline|\bshop|\bpurchase|vasarl|koupit|zakoupit|\bkup|acquist|compr|kaufen|achet|reserv|satin al")
-NOT = re.compile(r"gift|season|annual|conference|group|school|press|terms|condition|parking|lost|refund|ajandek|aszf|berlet|faq|newsletter|ticker")
+NOT = re.compile(r"gift|season|annual|conference|group|school|press|terms|condition|parking|lost|refund|ajandek|aszf|berlet|faq|newsletter|ticker|menu|silvestr|voucher|concert|koncert|vianoc|christmas")
 SOCIAL = re.compile(r"(facebook|instagram|twitter|x|youtube|tiktok|linkedin|tripadvisor|google|apple|pinterest)\.[a-z.]+$")
 
 
@@ -62,6 +62,9 @@ def _host(u: str) -> str:
 def score(href: str, text: str) -> int:
     """Bağlantının bilet sayfası olma puanı; 0: değil."""
     t, u = norm(text), norm(urlsplit(href).path.replace("/", " ") + " " + _host(href).split(".")[0])
+    path = urlsplit(href).path
+    if re.search(r"/(detail|produkt|product|event|events|news|clanek)/", path + "/") or any(len(x) > 60 for x in path.split("/")):
+        return 0  # tek bir etkinliğin ya da ürünün sayfası
     if len(t) > 70 or NOT.search(t) or NOT.search(u):
         return 0
     in_text, in_url = bool(TICKET.search(t)), bool(TICKET.search(u))
@@ -123,25 +126,27 @@ class Tickets:
                 continue  # süresi dolmuş alan adı yönlendirmesi olabilir
             site = site or final
             if state != "ok":
-                break
+                continue
             hit = best_link(final, html)
             en = parse(html).en
             if en and "/en" not in final:
-                st, f2, h2 = self._open(urljoin(final, en))
-                if st == "ok":
-                    site, hit = f2, best_link(f2, h2) or hit
+                st2, f2, h2 = self._open(urljoin(final, en))
+                if st2 == "ok":
+                    site, hit = (f2 if site == final else site), best_link(f2, h2) or hit
             if hit:
                 st, f3, h3 = self._open(hit[0])
                 if st == "dead":
                     continue
                 more = best_link(f3, h3) if st == "ok" and hit[1] < 8 else None
                 if more and more[1] >= 6 and more[1] > hit[1] and self._open(more[0])[0] != "dead":
-                    return {"site": site, "ticket": more[0]}
-                return {"site": site, "ticket": hit[0]}
+                    hit = more
+                return {"site": f2 if en and "/en" not in final and st2 == "ok" else final, "ticket": hit[0]}
         return {"site": site} if site else {}
 
 
 def paid(i: dict) -> bool:
+    if re.search(r"dahil", i.get("cost") or "") and not i.get("eur"):
+        return False  # başka bir yerin biletiyle geziliyor
     return i.get("kind") in KINDS and ((i.get("eur") or 0) > 0 or bool(re.search(r"\d", i.get("cost") or "")))
 
 
@@ -149,15 +154,13 @@ def enrich(stay: dict, finder, tickets: Tickets | None = None) -> int:
     """Konaklamadaki ücretli yerlere `site` ve `ticket` adreslerini yazar."""
     tk, jobs = tickets or Tickets(), []
     for i in (i for d in stay.get("days") or [] for i in d["items"] if paid(i)):
-        urls = []
+        urls = [i["url"]] if i.get("url") and "wikivoyage.org" not in i["url"] else []
         try:
             p = finder.resolve(i.get("orig") or i["name"], (i["lat"], i["lng"]), 1.0)
-            if p and p.get("url"):
+            if p and p.get("url") and p.get("fame"):  # yalnız Wikidata kaydı; ad aramasının sitesi rehber çıkabiliyor
                 urls.append(p["url"])
         except Exception as e:  # noqa: BLE001
             log.info("resmi site araması %s: %s", i["name"], e)
-        if i.get("url") and "wikivoyage.org" not in i["url"]:
-            urls.append(i["url"])
         urls = [u for u in dict.fromkeys(urls) if u.startswith("http")]
         if urls:
             jobs.append((i, urls))
