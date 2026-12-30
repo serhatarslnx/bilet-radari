@@ -659,7 +659,7 @@ const mealsOf = (d) => d.items.filter((x) => x.kind === "meal" && x.venues?.leng
 function mustsHtml(m, city) {
   if (!m) return "";
   const where = (x) => x.where?.length ? `<div class="ld">Nerede: ${x.where.map((w) => outLink(gmPlace(w.name, city, w), esc(w.name)) + (w.ok ? "" : " (doğrulanamadı)")).join(", ")}</div>` : "";
-  const list = (title, rows, f) => rows?.length ? `<h5>${title}</h5><ul>${rows.map((x) => `<li><b>${esc(x.name)}</b><div>${esc(x[f] || "")}</div>${where(x)}</li>`).join("")}</ul>` : "";
+  const list = (title, rows, f) => rows?.length ? `<h5>${title}</h5><ul>${rows.map((x) => `<li><b>${esc(x.name)}</b><div>${esc(x[f] || "")}</div>${where(x)}${x.gyg ? `<div class="pl">${outLink(gyg(x.gyg), "GetYourGuide'da ara")}</div>` : ""}</li>`).join("")}</ul>` : "";
   return `<details class="musts" open><summary><b>${esc(city)}: bunlar olmadan dönme</b></summary>${list("Mutlaka yap", m.do, "why")}${list("Yemeden dönme", m.eat, "what")}${list("İçmeden dönme", m.drink, "what")}</details>`;
 }
 
@@ -669,11 +669,18 @@ function siteLinks(i) {
   const site = [i.site, i.url].find(isWeb), guide = site && /wikivoyage\.org/.test(site);
   return [isWeb(i.ticket) && outLink(i.ticket, "Bilet sayfası"), site && outLink(site, guide ? "Rehber" : "Resmi site")].filter(Boolean);
 }
+// GetYourGuide'ın kendi arama sayfası; seyahat günü seçili açılır.
+const gyg = (q, date) => `https://www.getyourguide.com/s/?q=${encodeURIComponent(q)}${date ? `&date_from=${date}&date_to=${date}` : ""}`;
+const GYG_NOTE = `<p class="hmeta">GetYourGuide aracıdır. Fiyatı resmi gişeden yüksek olabilir; karşılığında rehber, sıra beklememe ya da ücretsiz iptal sunabilir. Almadan önce ikisini karşılaştır.</p>`;
+function toursHtml(d) {
+  if (!d.tours?.length) return "";
+  return `<div class="tix"><h4>Rehberli tur seçeneği</h4><ul>${d.tours.map((x) => `<li><div><b>${esc(x.title)}</b><div class="ld">${esc(x.why)}</div></div><div class="tl">${outLink(gyg(x.gyg, d.date), "GetYourGuide")}</div></li>`).join("")}</ul></div>`;
+}
 // Günün ücretli yerleri, bilet bağlantılarıyla.
 function ticketsHtml(d, city) {
   const x = d.items.filter((i) => STOP_KINDS.includes(i.kind) && (i.eur || !/dahil/.test(i.cost || "")) && (i.eur > 0 || /\d/.test(i.cost || "")));
   if (!x.length) return "";
-  return `<div class="tix"><h4>Biletler</h4><ul>${x.map((i) => { const l = siteLinks(i); return `<li><div><b>${esc(i.name)}</b><div class="ld">≈ ${esc(i.cost || fmtMoney(i.eur, "EUR"))}</div></div><div class="tl">${l.length ? l.join("") : `<span class="ld">Resmi site bulunamadı</span>${outLink(`https://www.google.com/search?q=${encodeURIComponent(`${i.orig || i.name} ${city} official tickets`)}`, "Google'da ara")}`}</div></li>`; }).join("")}</ul></div>`;
+  return `<div class="tix"><h4>Biletler</h4><ul>${x.map((i) => { const l = siteLinks(i); return `<li><div><b>${esc(i.name)}</b><div class="ld">≈ ${esc(i.cost || fmtMoney(i.eur, "EUR"))}</div></div><div class="tl">${l.length ? l.join("") : `<span class="ld">Resmi site bulunamadı</span>${outLink(`https://www.google.com/search?q=${encodeURIComponent(`${i.orig || i.name} ${city} official tickets`)}`, "Google'da ara")}`}${i.gyg ? outLink(gyg(i.gyg, d.date), "GetYourGuide") : ""}</div></li>`; }).join("")}</ul></div>`;
 }
 
 // Günün giriş ücretleri: avro toplamı ve lira karşılığı.
@@ -795,7 +802,7 @@ function stepHtml(steps, k, d, city) {
   const nav = (k >= 0) ? `<div class="pnav"><button type="button" class="btn" data-pstep="${k - 1}">${k === 0 ? "Tüm gün" : "Önceki"}</button><span>${k + 1} / ${steps.length}</span><button type="button" class="btn" data-pstep="${k + 1 < steps.length ? k + 1 : -1}">${k + 1 < steps.length ? "Sonraki" : "Tüm gün"}</button></div>` : "";
   if (k < 0) {
     return `<ol class="pover">${steps.map((s, i) => `<li><button type="button" data-pstep="${i}"><i class="pin k-${s.kind}">${s.mark}</i><span><b>${esc(s.name)}</b><small>${esc(s.a)}${s.b ? `–${esc(s.b)}` : ""}${s.item?.cost ? `, ${esc(s.item.cost)}` : ""}</small></span>
-      <span class="pmini">${stepLegs(s).filter((l, _, a) => l.m !== "yürüyüş" || a.length === 1).map((l) => l.m === "yürüyüş" ? `${s.move ? HHMM(s.move.a, s.move.b) : 2} dk yürü` : badge(l)).join(" ")}</span></button></li>`).join("")}</ol>${ticketsHtml(d, city)}${mealsOf(d).length ? `<div class="meals"><h4>Nerede yenir</h4>${mealsOf(d).map((m) => `<h5>${esc(m.name)}, ${esc(m.a)}</h5>${venuesHtml(m, city)}`).join("")}</div>` : ""}`;
+      <span class="pmini">${stepLegs(s).filter((l, _, a) => l.m !== "yürüyüş" || a.length === 1).map((l) => l.m === "yürüyüş" ? `${s.move ? HHMM(s.move.a, s.move.b) : 2} dk yürü` : badge(l)).join(" ")}</span></button></li>`).join("")}</ol>${ticketsHtml(d, city)}${toursHtml(d)}${d.tours?.length || d.items.some((i) => i.gyg) ? GYG_NOTE : ""}${mealsOf(d).length ? `<div class="meals"><h4>Nerede yenir</h4>${mealsOf(d).map((m) => `<h5>${esc(m.name)}, ${esc(m.a)}</h5>${venuesHtml(m, city)}`).join("")}</div>` : ""}`;
   }
   const s = steps[k], x = s.item || {}, m = s.move;
   const legs = stepLegs(s).map((l) => l.m === "yürüyüş" ? `<li class="w"><b>Yürü</b>${l.min ? ` ${l.min} dk` : ""}</li>`
@@ -805,7 +812,7 @@ function stepHtml(steps, k, d, city) {
     <p class="ld">${m ? `${esc(m.a)} çıkış, ${esc(m.b)} varış, ${HHMM(m.a, m.b)} dk` : "Hemen yanında"}${m && /tahmini/.test(m.text || "") ? " (tahmini)" : ""}</p>
     <ol class="plegs">${legs}</ol>
     ${s.b ? `<p><b>${esc(s.a)}–${esc(s.b)}</b> burada, ${HHMM(s.a, s.b)} dk.${x.cost ? ` Ücret: yaklaşık <b>${esc(x.cost)}</b>.` : ""}</p>` : ""}
-    ${x.why ? `<p>${esc(x.why)}</p>` : ""}${x.see ? `<p><b>Ne göreceğiz:</b> ${esc(x.see)}</p>` : ""}${x.text ? `<p><b>İpucu:</b> ${esc(x.text)}</p>` : ""}${x.booking ? `<p><b>Bilet:</b> ${esc(x.booking)}</p>` : ""}${isWeb(x.ticket) ? `<p><a class="btn primary tbuy" href="${esc(x.ticket)}" target="_blank" rel="noopener">Resmi bilet sayfası</a></p>` : ""}
+    ${x.why ? `<p>${esc(x.why)}</p>` : ""}${x.see ? `<p><b>Ne göreceğiz:</b> ${esc(x.see)}</p>` : ""}${x.text ? `<p><b>İpucu:</b> ${esc(x.text)}</p>` : ""}${x.booking ? `<p><b>Bilet:</b> ${esc(x.booking)}</p>` : ""}${isWeb(x.ticket) ? `<p><a class="btn primary tbuy" href="${esc(x.ticket)}" target="_blank" rel="noopener">Resmi bilet sayfası</a></p>` : ""}${x.gyg ? `<p>${outLink(gyg(x.gyg, d.date), "GetYourGuide'da tur ve bilet ara")}</p>` : ""}
     ${s.name === "Havalimanı" ? `<p>Terminalini biletinden kontrol et.</p>` : ""}
     ${x.hours ? `<p class="ld">Açık: ${esc(trHours(x.hours))}</p>` : ""}
     ${[...(s.before || []), ...(s.after || [])].map((y) => `<p><b>${esc(y.a)}</b> ${esc(y.name)}${y.text ? `: ${esc(y.text)}` : ""}</p>${y.venues ? venuesHtml(y, city) : ""}`).join("")}

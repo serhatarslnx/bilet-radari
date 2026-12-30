@@ -167,6 +167,7 @@ Her seyahatte üç bölüm ayrı ayrı açılıp kapatılabilir; en az biri seç
 - Seçtiğin otel gezi haritasında her adımda görünür kalır.
 - Saatler belli olunca Gemini ikinci kez çağrılır (`radar/extras.py`): gün özeti, her yer için neden/ne/ücret, öğün başına mekan önerisi ve şehirde kaçırılmaması gerekenler. Mekanlar OpenStreetMap'te aranır, bulunamayan "doğrulanamadı" diye gösterilir. Ücretler Gemini tahminidir.
 - Ücretli yerlerin resmi sitesi açık kaynaklardan bulunur, site içinde bilet sayfası aranır (`radar/tickets.py`). Adresler yapay zekaya yazdırılmaz.
+- Turun gerçekten değer kattığı günlerde GetYourGuide araması önerilir (`radar/tours.py`); fiyat ve tur adı çekilmez, bunun için ortaklık anahtarı gerekir.
 - Günübirlik gezi, çevredeki turistik yerleri birleştiren bir rotadır ve gerçek seferlerle denenir.
 - Gemini yoğunken yedek modelle çıkan plan sonraki taramalarda en çok 3 kez yeniden denenir.
 - Her günün haritası uygulama içindedir (Leaflet, OpenStreetMap): numaralı duraklar, gerçek yürüyüş ve toplu taşıma çizgileri, hangi durakta binilip inileceği. Leaflet `docs/vendor` altında depoda durur.

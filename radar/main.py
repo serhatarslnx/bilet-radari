@@ -15,7 +15,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import hotels as hotel_mod
-from . import airport_lines, itinerary, scrappa, tickets
+from . import airport_lines, itinerary, scrappa, tickets, tours
 from .places import PlaceFinder
 from .config import ROOT, load_json, load_settings, load_trips
 from .models import Trip
@@ -263,6 +263,11 @@ def plan_stage(root: Path, trips: list[Trip], now: datetime, settings: dict) -> 
         tickets.stage(store, PlaceFinder())
     except Exception as e:  # noqa: BLE001 – bağlantılar ek bilgi
         log.warning("bilet bağlantıları: %s: %s", type(e).__name__, e)
+    try:
+        key = os.environ.get("GEMINI_KEY", "").strip()
+        tours.stage(store, itinerary.Gemini(key) if key else None)
+    except Exception as e:  # noqa: BLE001 – sonraki taramada yeniden denenir
+        log.warning("tur önerileri: %s: %s", type(e).__name__, e)
     if json.dumps(store, sort_keys=True) != before:
         path.parent.mkdir(exist_ok=True)
         path.write_text(json.dumps(store, ensure_ascii=False, separators=(",", ":")), "utf-8")
