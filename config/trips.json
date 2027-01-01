@@ -512,6 +512,104 @@
       "max_stops": 1,
       "target_price": null,
       "frequency": "daily"
+    },
+    {
+      "id": "15-temmuz-p5hv",
+      "name": "15 Temmuz",
+      "active": true,
+      "window": {
+        "mode": "range",
+        "start": "2027-07-14",
+        "end": "2027-07-18"
+      },
+      "flex_days": 0,
+      "route": {
+        "origins": [
+          {
+            "id": "city:ESB",
+            "label": "Ankara",
+            "country": "TR",
+            "airports": [
+              "ESB"
+            ],
+            "rail": "Ankara"
+          }
+        ],
+        "stops": [
+          {
+            "places": [
+              {
+                "id": "city:EIN",
+                "label": "Eindhoven",
+                "country": "NL",
+                "airports": [
+                  "EIN"
+                ],
+                "rail": "Eindhoven"
+              },
+              {
+                "id": "city:SVQ",
+                "label": "Sevilla",
+                "country": "ES",
+                "airports": [
+                  "SVQ"
+                ],
+                "rail": "Seville"
+              },
+              {
+                "id": "city:VCE",
+                "label": "Venedik",
+                "country": "IT",
+                "airports": [
+                  "TSF",
+                  "VCE"
+                ],
+                "rail": "Venezia"
+              },
+              {
+                "id": "city:FLR",
+                "label": "Firenze",
+                "country": "IT",
+                "airports": [
+                  "FLR"
+                ],
+                "rail": "Firenze"
+              },
+              {
+                "id": "city:NAP",
+                "label": "Napoli",
+                "country": "IT",
+                "airports": [
+                  "NAP"
+                ],
+                "rail": "Napoli"
+              }
+            ],
+            "stay_days": 4
+          }
+        ],
+        "destinations": [
+          {
+            "id": "city:ESB",
+            "label": "Ankara",
+            "country": "TR",
+            "airports": [
+              "ESB"
+            ],
+            "rail": "Ankara"
+          }
+        ],
+        "modes": [
+          "flight",
+          "flight"
+        ]
+      },
+      "stay_variation": 1,
+      "bags": "checked",
+      "passengers": 1,
+      "max_stops": 1,
+      "target_price": null,
+      "frequency": "daily"
     }
   ]
 }
