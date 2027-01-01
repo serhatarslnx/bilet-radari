@@ -441,15 +441,6 @@
                 "rail": "Milano"
               },
               {
-                "id": "city:PRG",
-                "label": "Prag",
-                "country": "CZ",
-                "airports": [
-                  "PRG"
-                ],
-                "rail": "Praha"
-              },
-              {
                 "id": "city:MAD",
                 "label": "Madrid",
                 "country": "ES",
@@ -466,6 +457,34 @@
                   "LIS"
                 ],
                 "rail": "Lisboa"
+              },
+              {
+                "id": "city:SVQ",
+                "label": "Sevilla",
+                "country": "ES",
+                "airports": [
+                  "SVQ"
+                ],
+                "rail": "Seville"
+              },
+              {
+                "id": "city:BRU",
+                "label": "Brüksel",
+                "country": "BE",
+                "airports": [
+                  "BRU",
+                  "CRL"
+                ],
+                "rail": "Bruxelles"
+              },
+              {
+                "id": "city:ZAG",
+                "label": "Velika Gorica",
+                "country": "HR",
+                "airports": [
+                  "ZAG"
+                ],
+                "rail": "Velika Gorica"
               }
             ],
             "stay_days": 6
