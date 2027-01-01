@@ -548,5 +548,19 @@
   "all_time_low": 19464.0,
   "last_price": 19464.0,
   "last_notified_price": 19464.0
+ },
+ "15-temmuz-p5hv": {
+  "fingerprint": "efd4282402dd",
+  "points": [
+   {
+    "t": "2027-01-01",
+    "p": 25556.99,
+    "s": "2027-07-14",
+    "e": "2027-07-17"
+   }
+  ],
+  "all_time_low": 25556.99,
+  "last_price": 25556.99,
+  "last_notified_price": 25556.99
  }
 }
